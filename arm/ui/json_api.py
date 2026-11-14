@@ -5,6 +5,7 @@ Also used to connect to both omdb and tmdb
 import contextlib
 import os
 import subprocess
+import sys
 import re
 import html
 from collections import deque
@@ -510,6 +511,52 @@ def abandon_job(job_id):
         notification = Notifications(title, message)
     db.session.add(notification)
     db.session.commit()
+    return json_return
+
+
+def restart_transcode(job_id):
+    """
+    json api resume a failed job at the transcode step\n
+    Starts arm/ripper/resume.py as a detached process, it re-uses the raw rip of the failed job\n
+    :param str job_id: the job id
+    :return: json/dict
+    """
+    # Imported here, the ripper modules import arm.ui
+    from arm.ripper import resume
+
+    json_return = {
+        'success': False,
+        'job': job_id,
+        'mode': 'restart_transcode'
+    }
+    try:
+        job_id = int(job_id)
+    except (TypeError, ValueError):
+        json_return['Error'] = "Not a valid job"
+        return json_return
+
+    job = Job.query.get(job_id)
+    resumable, reason = resume.check_resumable(job)
+    if not resumable:
+        json_return['Error'] = reason
+        app.logger.debug(f"Job {job_id} can't be resumed - {reason}")
+        return json_return
+
+    script = os.path.join(cfg.arm_config['INSTALLPATH'], 'arm/ripper/resume.py')
+    try:
+        subprocess.Popen([sys.executable, script, '--job-id', str(job_id)],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except OSError as err:
+        app.logger.error(f"Couldn't start resume of job {job_id} - {err}")
+        json_return['Error'] = f"Couldn't start the resume process: {err}"
+        return json_return
+
+    notification = Notifications(f"Job: {job_id} is being resumed",
+                                 f"Job with id: {job_id} is restarting at the transcode step")
+    db.session.add(notification)
+    db.session.commit()
+    json_return['success'] = True
     return json_return
 
 

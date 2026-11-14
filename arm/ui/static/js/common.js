@@ -172,6 +172,10 @@ function updateModal(modal, modalTitle = "", modalBody = "") {
             modalTitle = "Delete this job forever ?";
             modalBody = "This item will be permanently deleted and cannot be recovered. Are you sure?";
             break;
+        case "resume":
+            modalTitle = "Resume this job at the transcode step ?";
+            modalBody = "The partial transcode output will be deleted and the transcode restarted from the ripped files. Are you sure?";
+            break;
         case "fixperms":
             modalTitle = "Try to fix this jobs folder permissions ?";
             modalBody = "This will try to set the chmod values from your arm.yaml. It wont always work, you may need to do this manually";

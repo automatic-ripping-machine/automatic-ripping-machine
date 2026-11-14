@@ -99,6 +99,18 @@ function switchAbandon() {
     );
 }
 
+function switchResume() {
+    $("#status" + activeJob).attr("src", "static/img/transcoding.png");
+    $(MSG_1_ID).html("Job is resuming at the transcode step");
+    hideModal();
+    setTimeout(
+        function () {
+            $("#message1").addClass("d-none");
+        },
+        5000
+    );
+}
+
 function switchLogFile(data) {
     $(this).find(MODAL_TITLE).text("Logfile");
     $(MSG_1_ID).html("Here is the logfile you requested");
@@ -175,6 +187,9 @@ function proccessReturn(data) {
                 break;
             case "abandon":
                 switchAbandon();
+                break;
+            case "restart_transcode":
+                switchResume();
                 break;
             case "logfile":
                 switchLogFile.call(this, data);

@@ -84,6 +84,14 @@ class JobState(str, enum.Enum):
     TRANSCODE_WAITING = "waiting_transcode"
 
 
+class JobStep(str, enum.Enum):
+    """Pipeline steps recorded in Job.last_step so a failed job can be resumed."""
+
+    RIP = "rip"
+    TRANSCODE = "transcode"
+    FINALIZE = "finalize"
+
+
 JOB_STATUS_FINISHED = {
     JobState.SUCCESS,
     JobState.FAILURE,
@@ -151,6 +159,11 @@ class Job(db.Model):
     is_iso = db.Column(db.Boolean)
     manual_start = db.Column(db.Boolean)
     manual_mode = db.Column(db.Boolean)
+    last_step = db.Column(db.String(20))
+    """Pipeline step the ripper last entered (rip/transcode/finalize), cleared on success.
+    On a failed job this is the step that failed, which is what 'resume' restarts from."""
+    raw_path = db.Column(db.String(256))
+    transcode_path = db.Column(db.String(256))
     tracks = db.relationship('Track', backref='job', lazy='dynamic')
     config = db.relationship('Config', uselist=False, backref="job")
 
