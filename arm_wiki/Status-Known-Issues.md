@@ -5,7 +5,7 @@ The folllowing is a list of known issues that can cause issues during use of ARM
 ## Ripping
 
 * **Issue:** If the host running the container mid-job, any data that wasn't at rest is lost. Additionally, the job logic will be lest in a broken state and must be deleted.
-**Solution:** abandon the old job and start a new rip.
+**Solution:** if the job failed while transcoding, use **Resume Transcode** on the [Database page](Web-Jobs#database-page) to transcode the existing raw rip again. Otherwise abandon the old job and start a new rip.
 
 * **Issue:** Movies with a `/` in the name can break the rip.
 **Solution:** none at present
