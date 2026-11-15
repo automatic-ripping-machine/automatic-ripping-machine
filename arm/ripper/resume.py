@@ -65,7 +65,7 @@ def prepare_resume(job):
     Reset the job so the transcode step can run again\n
     Deletes the partial transcode output, resets track filenames and job status
     """
-    # Partial output from the failed run
+    # Partial output from the failed run, the transcoders can't continue a half written file
     shutil.rmtree(job.transcode_path, ignore_errors=True)
     os.makedirs(job.transcode_path, exist_ok=True)
     # The transcoders rename track.filename to the output extension, put the .mkv names back
@@ -78,12 +78,13 @@ def prepare_resume(job):
     job.stop_time = None
     job.job_length = None
     job.start_time = datetime.datetime.now()
-    job.get_pid()  # so the job can be abandoned from the UI again
+    job.get_pid()  # the UI abandons a job by killing job.pid, so point it at this process
     db.session.commit()
 
 
 def resume_job(job_id):
     """Resume the failed job at the transcode step"""
+    # Check again here, the job may have changed since the UI checked it
     job = Job.query.get(job_id)
     resumable, reason = check_resumable(job)
     if not resumable:
@@ -100,6 +101,7 @@ def resume_job(job_id):
     log_file = logger.reopen_job_log(job)
     logging.info(f"************* Resuming job {job_id} at transcode - {datetime.datetime.now()} *************")
     try:
+        # Delete the partial output and reset the job, then transcode the raw rip and finish as a normal run
         prepare_resume(job)
         # protection=True: the raw files exist, so the job was ripped with MakeMKV
         arm_ripper.start_transcode(job, log_file, job.raw_path, job.transcode_path, True)
@@ -107,6 +109,7 @@ def resume_job(job_id):
             job, True, utils.convert_job_type(job.video_type), utils.fix_job_title(job),
             job.raw_path, job.transcode_path, job.path, job.raw_path)
     except Exception as error:
+        # last_step keeps the step that failed, so a transcode failure can be resumed again
         logging.critical(f"Resume of job {job_id} failed: {error}", exc_info=True)
         utils.notify(job, constants.NOTIFY_TITLE,
                      f"ARM failed to resume {job.title}. Check the logs for more details. {error}")

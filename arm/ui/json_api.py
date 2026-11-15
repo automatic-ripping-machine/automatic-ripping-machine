@@ -529,12 +529,14 @@ def restart_transcode(job_id):
         'job': job_id,
         'mode': 'restart_transcode'
     }
+    # job_id_validator raises on non-numeric ids, so check the id here
     try:
         job_id = int(job_id)
     except (TypeError, ValueError):
         json_return['Error'] = "Not a valid job"
         return json_return
 
+    # Only start the process if the job can be resumed, the reason is shown to the user otherwise
     job = Job.query.get(job_id)
     resumable, reason = resume.check_resumable(job)
     if not resumable:
@@ -542,6 +544,8 @@ def restart_transcode(job_id):
         app.logger.debug(f"Job {job_id} can't be resumed - {reason}")
         return json_return
 
+    # Run the resume in its own session, so it isn't tied to the UI process and survives a UI restart.
+    # Nothing reads its output, it logs to the job logfile.
     script = os.path.join(cfg.arm_config['INSTALLPATH'], 'arm/ripper/resume.py')
     try:
         subprocess.Popen([sys.executable, script, '--job-id', str(job_id)],

@@ -99,6 +99,9 @@ function switchAbandon() {
     );
 }
 
+/**
+ * The resume process was started, show the job as transcoding again
+ */
 function switchResume() {
     $("#status" + activeJob).attr("src", "static/img/transcoding.png");
     $(MSG_1_ID).html("Job is resuming at the transcode step");

@@ -56,12 +56,14 @@ def rip_visual_media(have_dupes, job, logfile, protection):
         logging.info("************* Ripping disc with MakeMKV *************")
         # Run MakeMKV and get path to output
         job.status = JobState.VIDEO_RIPPING.value
+        # Remember the step, if the job fails now it needs the disc again so it can't be resumed
         job.last_step = JobStep.RIP.value
         db.session.commit()
         try:
             makemkv_out_path = makemkv.makemkv(job)
         except Exception as mkv_error:  # noqa: E722
             raise utils.RipperException("Error while running MakeMKV") from mkv_error
+        # Keep the raw rip location so a failed transcode can be resumed from these files
         utils.database_updater({'raw_path': makemkv_out_path}, job)
 
         if job.config.NOTIFY_RIP:
@@ -109,6 +111,7 @@ def finish_visual_media(job, use_make_mkv, type_sub_folder, job_title, transcode
         utils.database_updater({'path': final_directory}, job)
 
     # Move to final folder
+    # Transcoding is done, a failure from here on is not a transcode failure and can't be resumed
     utils.database_updater({'last_step': JobStep.FINALIZE.value}, job)
     move_files_post(transcode_out_path, job)
     # Movie the movie poster if we have one - no longer needed, now handled by save_movie_poster
@@ -121,6 +124,7 @@ def finish_visual_media(job, use_make_mkv, type_sub_folder, job_title, transcode
     utils.delete_raw_files([transcode_in_path, transcode_out_path, makemkv_out_path])
     # report errors if any
     notify_exit(job)
+    # Job completed, nothing left to resume
     utils.database_updater({'last_step': None}, job)
     logging.info("************* ARM processing complete *************")
 
@@ -141,6 +145,7 @@ def start_transcode(job, logfile, raw_in_path, transcode_out_path, protection):
         return None
 
     # Update db with transcoding status
+    # last_step stays 'transcode' if this fails or is abandoned, that is what enables Resume Transcode
     utils.database_updater({'status': "transcoding", 'last_step': JobStep.TRANSCODE.value}, job)
     # Use FFMPEG or HandBrake depending on arm.yaml setting
     if job.config.USE_FFMPEG:

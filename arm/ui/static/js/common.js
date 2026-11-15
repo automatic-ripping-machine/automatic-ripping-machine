@@ -172,6 +172,7 @@ function updateModal(modal, modalTitle = "", modalBody = "") {
             modalTitle = "Delete this job forever ?";
             modalBody = "This item will be permanently deleted and cannot be recovered. Are you sure?";
             break;
+        // Resume a failed job at the transcode step
         case "resume":
             modalTitle = "Resume this job at the transcode step ?";
             modalBody = "The partial transcode output will be deleted and the transcode restarted from the ripped files. Are you sure?";
