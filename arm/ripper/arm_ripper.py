@@ -14,7 +14,7 @@ if find_spec("arm") is None:
 
 from arm.ripper import utils, makemkv, handbrake, ffmpeg  # noqa E402
 from arm.ui import app, db, constants  # noqa E402
-from arm.models.job import JobState  # noqa E402
+from arm.models.job import JobState, JobStep  # noqa E402
 
 
 def rip_visual_media(have_dupes, job, logfile, protection):
@@ -41,8 +41,8 @@ def rip_visual_media(have_dupes, job, logfile, protection):
     # If dupes rips is disabled this might kill the run
     final_directory = utils.check_for_dupe_folder(have_dupes, final_directory, job)
 
-    # Update the job.path with the final directory
-    utils.database_updater({'path': final_directory}, job)
+    # Update the job.path with the final directory, and remember the transcode folder for resume
+    utils.database_updater({'path': final_directory, 'transcode_path': transcode_out_path}, job)
     # Save poster image from disc if enabled
     utils.save_disc_poster(final_directory, job)
 
@@ -56,11 +56,15 @@ def rip_visual_media(have_dupes, job, logfile, protection):
         logging.info("************* Ripping disc with MakeMKV *************")
         # Run MakeMKV and get path to output
         job.status = JobState.VIDEO_RIPPING.value
+        # Remember the step, if the job fails now it needs the disc again so it can't be resumed
+        job.last_step = JobStep.RIP.value
         db.session.commit()
         try:
             makemkv_out_path = makemkv.makemkv(job)
         except Exception as mkv_error:  # noqa: E722
             raise utils.RipperException("Error while running MakeMKV") from mkv_error
+        # Keep the raw rip location so a failed transcode can be resumed from these files
+        utils.database_updater({'raw_path': makemkv_out_path}, job)
 
         if job.config.NOTIFY_RIP:
             utils.notify(job, constants.NOTIFY_TITLE, f"{job.title} rip complete. Starting transcode. ")
@@ -70,6 +74,25 @@ def rip_visual_media(have_dupes, job, logfile, protection):
     # Begin transcoding section - only transcode if skip_transcode is false
     start_transcode(job, logfile, transcode_in_path, transcode_out_path, protection)
 
+    finish_visual_media(job, use_make_mkv, type_sub_folder, job_title, transcode_in_path,
+                        transcode_out_path, final_directory, makemkv_out_path)
+
+
+def finish_visual_media(job, use_make_mkv, type_sub_folder, job_title, transcode_in_path,
+                        transcode_out_path, final_directory, makemkv_out_path):
+    """
+    Post processing once transcoding has finished - move to the final folder, clean up, notify\n
+    Shared by a normal run and by resuming a failed job\n
+    :param job: Current job
+    :param use_make_mkv: Was the disc ripped with MakeMKV
+    :param type_sub_folder: (movie|tv|unknown) sub folder of the completed path
+    :param job_title: Fixed job title - Title (Year) | Title
+    :param transcode_in_path: Path the transcoder read from
+    :param transcode_out_path: Path the transcoder wrote to
+    :param final_directory: Final media directory
+    :param makemkv_out_path: Path MakeMKV ripped to, None if MakeMKV wasn't used
+    :return: None
+    """
     # --------------- POST PROCESSING ---------------
     # If ripped with MakeMKV remove the 'out' folder and set the raw as the output
     logging.debug(f"Transcode status: [{job.config.SKIP_TRANSCODE}] and MakeMKV Status: [{use_make_mkv}]")
@@ -82,12 +105,14 @@ def rip_visual_media(have_dupes, job, logfile, protection):
     if job.title_manual:
         # Remove the old final dir
         utils.delete_raw_files([final_directory])
-        job_title = utils.fix_job_title(job)
-        final_directory = os.path.join(job.config.COMPLETED_PATH, type_sub_folder, job_title)
+        # Re-derive job_title from the manual title; the parameter is the original (non-manual) title.
+        final_directory = os.path.join(job.config.COMPLETED_PATH, type_sub_folder, utils.fix_job_title(job))
         # Update the job.path with the final directory
         utils.database_updater({'path': final_directory}, job)
 
     # Move to final folder
+    # Transcoding is done, a failure from here on is not a transcode failure and can't be resumed
+    utils.database_updater({'last_step': JobStep.FINALIZE.value}, job)
     move_files_post(transcode_out_path, job)
     # Movie the movie poster if we have one - no longer needed, now handled by save_movie_poster
     utils.move_movie_poster(final_directory, transcode_out_path)
@@ -99,6 +124,8 @@ def rip_visual_media(have_dupes, job, logfile, protection):
     utils.delete_raw_files([transcode_in_path, transcode_out_path, makemkv_out_path])
     # report errors if any
     notify_exit(job)
+    # Job completed, nothing left to resume
+    utils.database_updater({'last_step': None}, job)
     logging.info("************* ARM processing complete *************")
 
 
@@ -118,7 +145,8 @@ def start_transcode(job, logfile, raw_in_path, transcode_out_path, protection):
         return None
 
     # Update db with transcoding status
-    utils.database_updater({'status': "transcoding"}, job)
+    # last_step stays 'transcode' if this fails or is abandoned, that is what enables Resume Transcode
+    utils.database_updater({'status': "transcoding", 'last_step': JobStep.TRANSCODE.value}, job)
     # Use FFMPEG or HandBrake depending on arm.yaml setting
     if job.config.USE_FFMPEG:
         logging.info("************* Starting Transcode With FFMPEG *************")
