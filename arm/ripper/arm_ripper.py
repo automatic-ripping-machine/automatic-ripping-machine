@@ -105,8 +105,8 @@ def finish_visual_media(job, use_make_mkv, type_sub_folder, job_title, transcode
     if job.title_manual:
         # Remove the old final dir
         utils.delete_raw_files([final_directory])
-        job_title = utils.fix_job_title(job)
-        final_directory = os.path.join(job.config.COMPLETED_PATH, type_sub_folder, job_title)
+        # Re-derive job_title from the manual title; the parameter is the original (non-manual) title.
+        final_directory = os.path.join(job.config.COMPLETED_PATH, type_sub_folder, utils.fix_job_title(job))
         # Update the job.path with the final directory
         utils.database_updater({'path': final_directory}, job)
 
