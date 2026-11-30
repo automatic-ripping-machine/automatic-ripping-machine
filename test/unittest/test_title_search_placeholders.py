@@ -129,6 +129,32 @@ def test_submitting_a_title_search_goes_to_the_results(ui, monkeypatch):
     assert "/list_titles?title=Aliens&year=1986" in response.headers["Location"]
 
 
+def test_a_title_only_search_reaches_the_provider_and_shows_results(ui, monkeypatch):
+    from arm.ui import utils as ui_utils
+
+    app, db = ui
+    monkeypatch.setitem(app.config, "WTF_CSRF_ENABLED", False)
+    calls = []
+
+    def fake_metadata_selector(func, query="", year="", imdb_id=""):
+        calls.append((func, query, year))
+        return {"Response": "True", "Search": [
+            {"Title": "Alien", "Year": "1979", "imdbID": "tt0078748", "Type": "movie", "Poster": ""},
+        ]}
+
+    monkeypatch.setattr(ui_utils, "metadata_selector", fake_metadata_selector)
+    job = make_job(db)
+    query = {"title": "Alien", "year": "", "save": "save", "job_id": job.job_id}
+    response = app.test_client().get("/titlesearch", query_string=query, follow_redirects=True)
+    page = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert response.request.path == "/list_titles"
+    assert calls == [("search", "Alien", "")]
+    assert "Alien</strong> - Movie" in page
+    assert "is-invalid" not in page
+
+
 def test_search_results_page_keeps_the_users_query_filled_in(ui):
     app, db = ui
     job = make_job(db, title="Alien", year="1979")
