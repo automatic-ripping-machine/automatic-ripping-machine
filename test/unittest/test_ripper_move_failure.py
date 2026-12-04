@@ -138,6 +138,26 @@ def test_a_single_movie_track_is_moved_before_cleanup(series_job):
     assert not raw_dir.exists()
 
 
+def test_movie_keeps_failed_source_and_attempts_later_tracks(series_job):
+    job, raw_dir, final_dir = series_job
+    job.video_type = "movie"
+    job.tracks[0].source = "HandBrake"
+    job.tracks[0].main_feature = True
+    job.tracks.append(SimpleNamespace(filename="bonus.mkv", source="HandBrake", main_feature=False, ripped=True))
+    (raw_dir / "bonus.mkv").write_bytes(b"bonus title")
+    movie_dir = final_dir.parent.parent / "movies" / "Show (2020)"
+    movie_dir.mkdir(parents=True)
+    destination = movie_dir / "Show (2020).mkv"
+    destination.write_bytes(b"other disc")
+
+    with pytest.raises(utils.RipperException, match="could not be moved"):
+        arm_ripper.rip_visual_media(False, job, "job.log", 0)
+
+    assert (raw_dir / "title_t00.mkv").read_bytes() == b"ripped title"
+    assert destination.read_bytes() == b"other disc"
+    assert (movie_dir / "extras" / "bonus.mkv").read_bytes() == b"bonus title"
+
+
 @pytest.fixture
 def data_job(tmp_path, monkeypatch):
     """A data disc labelled DATA whose dd rip writes b'new image'"""

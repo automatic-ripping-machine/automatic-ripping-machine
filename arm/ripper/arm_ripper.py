@@ -198,25 +198,26 @@ def move_files_post(transcode_out_path, job):
     :param job: current job
     :return bool: True only when at least one ripped track exists and every required move succeeds
     """
-    all_moved = True
     tracks = list(job.tracks.filter_by(ripped=True))
     if not tracks or any(not track.filename or not track.filename.strip() for track in tracks):
         logging.error("No complete set of ripped filenames is available; keeping source files")
         return False
+
+    all_moved = True
     if job.video_type == "series":
         for track in tracks:
             all_moved &= utils.move_files(transcode_out_path, track.filename, job, False)
-    else:
-        for track in tracks:
-            if len(tracks) == 1:
-                all_moved &= utils.move_files(transcode_out_path, track.filename, job, True)
-            else:
-                # If source is MakeMKV we know the mainfeature will be wrong let skip_transcode_movie handle it
-                if track.source == "MakeMKV":
-                    all_moved &= skip_transcode_movie(os.listdir(transcode_out_path), job, transcode_out_path)
-                    break
-                # If HandBrake was used we can pass track.main_feature
-                all_moved &= utils.move_files(transcode_out_path, track.filename, job, track.main_feature)
+        return all_moved
+
+    if len(tracks) == 1:
+        return utils.move_files(transcode_out_path, tracks[0].filename, job, True)
+
+    for track in tracks:
+        if track.source == "MakeMKV":
+            # MakeMKV's main-feature flag is unreliable for multi-title movies.
+            all_moved &= skip_transcode_movie(os.listdir(transcode_out_path), job, transcode_out_path)
+            break
+        all_moved &= utils.move_files(transcode_out_path, track.filename, job, track.main_feature)
     return all_moved
 
 
