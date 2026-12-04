@@ -44,7 +44,7 @@ if [[ -n "$FAKE_ABCDE_BARRIER" ]]; then
     done
     [[ "$n" == 100 ]] && exit 4
 fi
-[[ "$mode" == unfinished ]] || echo "Finished."
+[[ "$mode" == unfinished ]] || printf '%s\n' "${FAKE_ABCDE_FINISH_LINE-Finished.}"
 [[ "$mode" == exit ]] && exit 3
 exit 0
 '''
@@ -82,6 +82,20 @@ def test_complete_rip_succeeds(abcde):
     run, updates, _ = abcde
     assert run("ok") is True
     assert updates[-1] == {"status": "active"}
+
+
+@pytest.mark.parametrize("line,success", [
+    ("Finished. \t\r", True),
+    ("Finished. Not cleaning /tmp/abcde output.\r", True),
+    ("Finished. Not cleaning ", False),
+    ("Finished. \nextra output", True),
+    ("Not Finished.", False),
+    ("Finished. \t but output is pending", False),
+])
+def test_only_abcde_completion_lines_count(abcde, monkeypatch, line, success):
+    run, _, _ = abcde
+    monkeypatch.setenv("FAKE_ABCDE_FINISH_LINE", line)
+    assert run("ok") is success
 
 
 @pytest.mark.parametrize("mode,reason", [("unfinished", "Finished"), ("short", "2 flac file"),

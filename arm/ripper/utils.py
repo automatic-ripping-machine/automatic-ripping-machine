@@ -497,7 +497,7 @@ def rip_music(job, logfile):
             with open(log_path, "rb") as log:
                 log.seek(offset)
                 output = log.read().decode("utf-8", errors="replace")
-            if not re.search(r"^Finished\.(?: Not cleaning .+)?\s*$", output, re.MULTILINE):
+            if not re.search(r"^Finished\.(?: Not cleaning .+|[^\S\n]*)$", output, re.MULTILINE):
                 return fail("abcde did not report 'Finished.'; the rip is incomplete")
             error = abcde.output_error(manifest, types, expected)
             if error:

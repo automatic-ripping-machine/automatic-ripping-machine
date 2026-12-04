@@ -61,14 +61,21 @@ def output_error(manifest, types, expected):
     records = {(os.fsdecode(fields[i]), os.fsdecode(fields[i + 1])) for i in range(0, len(fields) - 1, 2)}
     for output_type in sorted(formats):
         files = [path for kind, path in records if kind == output_type]
-        if not files:
-            return f"abcde produced no {output_type} files"
-        if expected is not None and len(files) != expected:
-            return f"abcde produced {len(files)} {output_type} file(s); the disc has {expected} audio tracks"
-        for path in files:
-            try:
-                if os.path.getsize(path) <= 0:
-                    return f"abcde produced an empty {output_type} file"
-            except OSError:
-                return f"abcde output file is missing or unreadable: {path}"
+        error = _format_output_error(output_type, files, expected)
+        if error:
+            return error
+    return None
+
+
+def _format_output_error(output_type, files, expected):
+    if not files:
+        return f"abcde produced no {output_type} files"
+    if expected is not None and len(files) != expected:
+        return f"abcde produced {len(files)} {output_type} file(s); the disc has {expected} audio tracks"
+    for path in files:
+        try:
+            if os.path.getsize(path) <= 0:
+                return f"abcde produced an empty {output_type} file"
+        except OSError:
+            return f"abcde output file is missing or unreadable: {path}"
     return None
