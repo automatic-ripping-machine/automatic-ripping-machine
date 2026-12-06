@@ -9,5 +9,6 @@
 
 ## Reporting a Vulnerability
 
-Please open an issue as with other requests.
-Use [security] in your issue title this makes things easier, and it can be looked at sooner
+Please report vulnerabilities privately through GitHub's
+[private vulnerability reporting](https://github.com/automatic-ripping-machine/automatic-ripping-machine/security/advisories/new).
+Do not open a public issue with exploit details.
