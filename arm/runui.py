@@ -57,8 +57,11 @@ def is_docker():
 
 def get_host():
     host = cfg.arm_config['WEBSERVER_IP']
-    # Check if auto ip address 'x.x.x.x' or if inside docker - set internal ip from host and use WEBSERVER_IP for notify
-    if host == 'x.x.x.x' or is_docker():
+    # Containers must listen on all interfaces; WEBSERVER_IP remains the address used for notifications.
+    if is_docker():
+        return '0.0.0.0'
+    # Check if auto ip address 'x.x.x.x' and set the internal host IP.
+    if host == 'x.x.x.x':
         # autodetect host IP address
         from netifaces import interfaces, ifaddresses, AF_INET
         ip_list = []

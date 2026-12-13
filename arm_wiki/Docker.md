@@ -108,6 +108,10 @@ The script will now:
 
 5. **Start ARM**: Run the container with `sudo ./start_arm_container.sh`
 
+ARM binds the web server inside the container to `0.0.0.0`, so Docker can route traffic through
+any attached network interface. `WEBSERVER_IP` is still used for notifications and UI links; it
+does not control the container bind address.
+
 You will then need to visit http://WEBSERVER_IP:PORT
 An admin account is required to view rips and settings. A default one has been created for you.
 

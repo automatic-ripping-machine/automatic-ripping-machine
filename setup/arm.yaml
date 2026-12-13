@@ -165,8 +165,9 @@ DBFILE: "/home/arm/db/arm.db"
 ##  Web Server  ##
 ##################
 
-# IP address of web server (this machine)
-# Use x.x.x.x to autodetect the IP address to use
+# Address used for notifications and UI links.
+# Use x.x.x.x to autodetect the address.
+# Docker containers bind Waitress to 0.0.0.0; this setting does not control the bind address.
 WEBSERVER_IP: x.x.x.x
 
 # Port for web server
