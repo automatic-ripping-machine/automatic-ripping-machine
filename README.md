@@ -31,7 +31,7 @@ See: https://b3n.org/automatic-ripping-machine
 
 ## Features
 
-- Detects insertion of disc using udev
+- Detects insertion of disc using udev (Linux) or DiskArbitration (macOS)
 - Determines disc type...
   - If video (Blu-ray or DVD)
     - Retrieve title from disc or [OMDb API](http://www.omdbapi.com/) to name the folder "Movie Title (Year)" so that Plex or Emby can pick it up
@@ -40,9 +40,9 @@ See: https://b3n.org/automatic-ripping-machine
     - Eject disc and queue up Handbrake transcoding when done
     - Transcoding jobs are asynchronously batched from ripping
     - Send notifications via IFTTT, Pushbullet, Slack, Discord, and many more!
-  - If audio (CD) - rip using abcde (get disc-data and album art from [musicbrainz](https://musicbrainz.org/))
+  - If audio (CD) - rip using `abcde` (Linux) or the native Python `cd-paranoia`/encoder ripper (macOS) with metadata and album art from [musicbrainz](https://musicbrainz.org/)
   - If data (Blu-ray, DVD, DVD-Audio or CD) - make an ISO backup
-- Headless, designed to be run from a server
+- Headless, designed to be run from a server or macOS `LaunchAgent` (`arm` CLI)
 - Can rip from multiple-optical drives in parallel
 - Python Flask UI to interact with ripping jobs, view logs, update jobs, etc
 
@@ -57,7 +57,7 @@ See: https://b3n.org/automatic-ripping-machine
 
 ## Requirements
 
-- A system capable of running Docker containers
+- A Linux system capable of running Docker containers (or bare-metal Linux), or a Mac (Apple Silicon or Intel) running native macOS with Homebrew
 - One or more optical drives to rip Blu-rays, DVDs, and CDs
 - Lots of drive space (I suggest using a NAS) to store your movies
 
@@ -67,6 +67,8 @@ See: https://b3n.org/automatic-ripping-machine
 [For normal installation please see the wiki](https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki/).
 
 [For docker installation please see here](https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki/docker).
+
+[For native macOS installation please see here](https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki/Alternate-Install-macOS).
 
 [For WSL Integration please see here]()
 

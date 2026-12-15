@@ -90,7 +90,7 @@ jobs:
         sudo cp -r arm/migrations /opt/arm/arm
         cp setup/arm.yaml /opt/arm/setup/arm.yaml
     - name: Run unit tests
-      run: pytest test/unittest -v
+      run: pytest test/unittest test/integration -v
     - name: Run A.R.M ui
       run: timeout 1 python ./arm/runui.py || code=$?; if [[ $code -ne 124 && $code -ne 0 ]]; then exit $code; fi
 
@@ -118,4 +118,4 @@ jobs:
         flake8 . --max-complexity=15 --max-line-length=120 --show-source --statistics
         flake8 --disable-noqa --select=F821,F822,F823,E999 --show-source --statistics arm/
     - name: Run unit tests
-      run: pytest test/unittest -v
+      run: pytest test/unittest test/integration -v
