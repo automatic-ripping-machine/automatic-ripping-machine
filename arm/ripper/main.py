@@ -16,8 +16,6 @@ from pathlib import Path
 from signal import signal, SIGTERM
 from typing import Optional
 
-import pyudev  # noqa: E402
-
 # If the arm module can't be found, add the folder this file is in to PYTHONPATH
 # This is a bad workaround for non-existent packaging
 if find_spec("arm") is None:
@@ -30,7 +28,9 @@ from arm.models.system_drives import CDS, SystemDrives  # noqa: E402
 from arm.ripper import (arm_ripper, identify, logger,  # noqa: E402
                         music_brainz, utils)
 from arm.ripper.ARMInfo import ARMInfo  # noqa E402
-from arm.ui import app, constants, db  # noqa E402
+from arm.core import constants  # noqa E402
+import arm.db as arm_db  # noqa E402
+from arm.os_platform import get_platform  # noqa: E402
 from arm.ui.settings import DriveUtils as drive_utils  # noqa E402
 
 job: Optional[Job] = None
@@ -53,14 +53,18 @@ def entry():
 
 
 def log_udev_params(dev_path):
-    """log all udev parameters"""
+    """log all platform disc/device parameters"""
 
-    logging.debug("******************* Logging udev attributes *******************")
-    context = pyudev.Context()
-    device = pyudev.Devices.from_device_file(context, dev_path)
-    for key, value in device.items():
-        logging.debug(f"{key}:{value}")
-    logging.debug("******************* End udev attributes *******************")
+    logging.debug("******************* Logging disc attributes *******************")
+    info = get_platform().probe_disc(dev_path)
+    logging.debug(f"devpath:{info.devpath}")
+    logging.debug(f"raw_devpath:{info.raw_devpath}")
+    logging.debug(f"mountpoint:{info.mountpoint}")
+    logging.debug(f"label:{info.label}")
+    logging.debug(f"disctype:{info.disctype}")
+    logging.debug(f"fs_type:{info.fs_type}")
+    logging.debug(f"media_type:{info.media_type}")
+    logging.debug("******************* End disc attributes *******************")
 
 
 def log_arm_params(job):
@@ -137,7 +141,7 @@ def main():
             utils.scan_emby()
             # This shouldn't be needed. but to be safe
             job.status = JobState.SUCCESS.value
-            db.session.commit()
+            arm_db.get_session().commit()
         else:
             logging.critical("Music rip failed.  See previous errors.  Exiting. ")
             # Raise so __main__ marks the job as failed rather than successful.
@@ -225,10 +229,10 @@ def setup():
     logging.debug(f"drive_mode: {drive.drive_mode}")
     if drive.drive_mode == 'manual':
         job.manual_mode = True
-        db.session.commit()
+        arm_db.get_session().commit()
     else:
         job.manual_mode = False
-        db.session.commit()
+        arm_db.get_session().commit()
     utils.database_adder(config)
 
     try:
@@ -248,6 +252,7 @@ def run():
     """Set up and process one disc, then record how the job ended."""
     global job
     job = None
+    arm_db.init_db(f"sqlite:///{cfg.get_config()['DBFILE']}")
     try:
         setup()
         main()
@@ -294,7 +299,7 @@ def run():
                 job.job_length = f'{hours:d}:{minutes:02d}:{seconds:02d}'
             else:
                 job.job_length = "0:00:00"
-            db.session.commit()
+            arm_db.get_session().commit()
 
 
 if __name__ == "__main__":

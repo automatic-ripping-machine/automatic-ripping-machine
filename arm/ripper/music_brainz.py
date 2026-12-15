@@ -7,7 +7,11 @@ import socket
 from contextlib import contextmanager
 import musicbrainzngs as mb
 import werkzeug
-from discid import read, Disc
+try:
+    from discid import read, Disc
+except (ImportError, OSError):
+    read = None  # type: ignore[assignment]
+    Disc = None  # type: ignore[assignment,misc]
 
 import arm.config.config as cfg
 from arm.ripper import utils as u
@@ -57,6 +61,8 @@ def get_disc_id(disc):
     return:
     identification object from discid package
     """
+    if read is None:
+        raise RuntimeError("libdiscid is not available on this system")
     return read(disc.devpath)
 
 

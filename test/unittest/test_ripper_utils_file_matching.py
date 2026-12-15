@@ -1,12 +1,9 @@
-import sys
 import unittest
 import os
 import tempfile
 import shutil
 
-sys.path.insert(0, '/opt/arm')
-
-from arm.ripper.utils import find_matching_file  # noqa: E402
+from arm.ripper.utils import find_matching_file
 
 
 class TestFileMatching(unittest.TestCase):

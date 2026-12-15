@@ -10,10 +10,9 @@ Ripper Utils
 
 import dataclasses
 import logging
-import re
-import pyudev
 
 from arm.models import SystemDrives
+from arm.os_platform import get_platform
 from arm.ui import app, db
 
 
@@ -85,8 +84,8 @@ class DriveInformation:
         return str(value).strip()
 
     def __post_init__(self):
-        self.maker = self._decode(self.maker)
-        self.model = self._decode(self.model)
+        self.maker = "" if self.maker is None else str(self.maker)
+        self.model = "" if self.model is None else str(self.model)
 
 
 DRIVE_INFORMATION_EXTENDED = (
@@ -173,53 +172,27 @@ class DriveInformationMedium(DriveInformationExtended, metaclass=MaskSerialMeta)
 
 
 def drives_search():
-    """
-    Search the system for optical drives and yield DriveInformationMedium objects.
-
-    In a container environment, falls back to treating /dev/sr* as optical drives.
-    """
-    context = pyudev.Context()
-    for device in context.list_devices(subsystem="block"):
-        try:
-            devnode = device.device_node
-            if not devnode:
-                continue
-
-            # Ignore loop&nvme devices
-            if devnode and (devnode.startswith("/dev/loop") or devnode.startswith("/dev/nvme")):
-                # Logging here might not be helpful, unsure yet
-                # logging.debug("Ignoring loop/nvme device: %s", devnode)
-                continue
-
-            # Log all properties - Helps with debugging if a drive has loaded all properties, or just the base
-            logging.debug("Device: %s", devnode)
-            for key, value in device.properties.items():
-                app.logger.debug("  %s = %s", key, value)
-
-            # Optical drive detection - Try to use ID_TYPE then ID_CDROM but fall back to all drives matching /dev/sr*
-            # NOTE: this may be better to check if MAJOR = 11
-            # + devname `/dev/sr*` and possibly DEVTYPE as this always means its an optical drive on linux
-            # But just the first two MAJOR + devname should be more than enough to verify its a CD/DVD drive
-            is_optical = (
-                device.properties.get("ID_TYPE") == "cd" or
-                device.properties.get("ID_CDROM") == "1" or
-                re.match(r"^/dev/sr\d+$", devnode)
-            )
-
-            if is_optical:
-                logging.info("Optical drive detected: %s", devnode)
-
-                # Try to populate fields, but allow missing values incase the drive hasn't been mounted/activated yet
-                fields = (
-                    DRIVE_INFORMATION +
-                    DRIVE_INFORMATION_EXTENDED +
-                    DRIVE_INFORMATION_MEDIUM
-                )
-                values = [device.properties.get(field) or "" for field in fields]
-                yield DriveInformationMedium(*values)
-
-        except Exception as e:
-            app.logger.error("Error processing device %s: %s", device, e, exc_info=True)
+    """Search the system for optical drives and yield DriveInformationMedium objects."""
+    for info in get_platform().list_optical_drives():
+        serial_id = info.serial_id or f"{info.maker}_{info.model}_{info.serial}".strip("_") or info.devpath
+        yield DriveInformationMedium(
+            mount=info.devpath,
+            maker=info.maker,
+            model=info.model,
+            serial=info.serial,
+            serial_id=serial_id,
+            connection=info.connection,
+            read_cd=info.read_cd,
+            read_dvd=info.read_dvd,
+            read_bd=info.read_bd,
+            firmware=info.firmware,
+            location=info.location,
+            disc="",
+            loaded=False,
+            media_cd=False,
+            media_dvd=False,
+            media_bd=False,
+        )
 
 
 def drives_update(startup=False):
@@ -368,9 +341,9 @@ def update_drive_job(job):
                         "Job will continue but drive association may fail.")
         return
     drive.new_job(job.job_id)
-    app.logger.debug(f"Updating Drive: ['{drive.serial_id}'|'{drive.mount}']"
-                     f" Current Job: [{drive.job_id_current}]"
-                     f" Previous Job: [{drive.job_id_previous}]")
+    logging.debug(f"Updating Drive: ['{drive.serial_id}'|'{drive.mount}']"
+                  f" Current Job: [{drive.job_id_current}]"
+                  f" Previous Job: [{drive.job_id_previous}]")
     try:
         db.session.commit()
         logging.debug("Database update with new Job ID to associated drive")

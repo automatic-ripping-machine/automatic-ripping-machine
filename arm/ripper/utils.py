@@ -7,7 +7,6 @@ import subprocess
 import shutil
 import time
 import random
-import re
 from logging import Logger
 from pathlib import Path, PurePath
 from math import ceil
@@ -18,9 +17,8 @@ import requests
 import apprise
 import psutil
 
-from netifaces import interfaces, ifaddresses, AF_INET
-
 import arm.config.config as cfg
+from arm.core.utils import clean_for_filename, get_local_ip  # noqa: F401
 from arm.ripper.ProcessHandler import arm_subprocess
 from arm.ui import db  # needs to be imported before models
 from arm.models.job import Job, JobState
@@ -690,7 +688,7 @@ def database_updater(args, job, wait_time=90):
     # Loop through our args and try to set any of our job variables
     for (key, value) in args.items():
         setattr(job, key, value)
-        logging.debug(f"ID:{job.job_id} {key}={value}:{type(value)}")
+        logging.debug("ID:%s updating field %s (%s)", job.job_id, key, type(value).__name__)
 
     for i in range(wait_time):  # give up after the users wait period in seconds
         try:
@@ -741,10 +739,8 @@ def clean_old_jobs():
     active_jobs = db.session.query(Job).filter(Job.status.notin_(['fail', 'success'])).all()
     # Clean up abandoned jobs
     for job in active_jobs:
-        if psutil.pid_exists(job.pid):
-            job_process = psutil.Process(job.pid)
-            if job.pid_hash == hash(job_process):
-                logging.info(f"Job #{job.job_id} with PID {job.pid} is currently running.")
+        if job.is_process_alive():
+            logging.info(f"Job #{job.job_id} with PID {job.pid} is currently running.")
         else:
             logging.info(f"Job #{job.job_id} with PID {job.pid} has been abandoned."
                          f"Updating job status to fail.")
@@ -763,30 +759,7 @@ def check_ip():
     """
     if cfg.arm_config['WEBSERVER_IP'] != 'x.x.x.x':
         return cfg.arm_config['WEBSERVER_IP']
-    # autodetect host IP address
-    ip_list = []
-    for interface in interfaces():
-        inet_links = ifaddresses(interface).get(AF_INET, [])
-        for link in inet_links:
-            ip_address = link['addr']
-            if ip_address != '127.0.0.1' and not ip_address.startswith('172'):
-                ip_list.append(ip_address)
-    if len(ip_list) > 0:
-        return ip_list[0]
-    return '127.0.0.1'
-
-
-def clean_for_filename(string):
-    """ Cleans up string for use in filename """
-    string = re.sub('\\[(.*?)]', '', string)
-    string = re.sub('\\s+', '-', string)
-    string = string.replace(' : ', ' - ')
-    string = string.replace(':', '-')
-    string = string.replace('&', 'and')
-    string = string.replace("\\", " - ")
-    string = string.replace(" ", " - ")
-    string = string.strip()
-    return re.sub('[^\\w.() -]', '', string)
+    return get_local_ip()
 
 
 def duplicate_run_check(dev_path):
