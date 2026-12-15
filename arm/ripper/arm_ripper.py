@@ -50,6 +50,12 @@ def rip_visual_media(have_dupes, job, logfile, protection):
     logging.info(f"Processing files to: {transcode_out_path}")
     makemkv_out_path = None
     transcode_in_path = str(job.devpath)
+    if sys.platform == "darwin":
+        from arm.os_platform.macos import normalize_device_path
+        try:
+            _, transcode_in_path = normalize_device_path(transcode_in_path)
+        except ValueError:
+            pass
     # Do we need to use MakeMKV - Blu-rays, protected dvd's, and dvd with mainfeature off
     use_make_mkv = rip_with_mkv(job, protection)
     logging.debug(f"Using MakeMKV: [{use_make_mkv}]")
@@ -216,7 +222,11 @@ def move_files_post(transcode_out_path, job):
     for track in tracks:
         if track.source == "MakeMKV":
             # MakeMKV's main-feature flag is unreliable for multi-title movies.
-            all_moved &= skip_transcode_movie(os.listdir(transcode_out_path), job, transcode_out_path)
+            visible_files = [
+                name for name in sorted(os.listdir(transcode_out_path))
+                if not name.startswith(".") and os.path.isfile(os.path.join(transcode_out_path, name))
+            ]
+            all_moved &= skip_transcode_movie(visible_files, job, transcode_out_path)
             break
         all_moved &= utils.move_files(transcode_out_path, track.filename, job, track.main_feature)
     return all_moved

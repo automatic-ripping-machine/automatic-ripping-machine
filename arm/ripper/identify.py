@@ -2,6 +2,8 @@
 """Identification of dvd/bluray"""
 
 import os
+import subprocess
+import sys
 import logging
 import urllib
 import re
@@ -200,7 +202,7 @@ def identify_dvd(job):
         job.crc_id = str(crc64)
         urlstring = f"https://1337server.pythonanywhere.com/api/v1/?mode=s&crc64={crc64}"
         logging.debug(urlstring)
-        dvd_info_xml = urllib.request.urlopen(urlstring).read()
+        dvd_info_xml = urllib.request.urlopen(urlstring, timeout=30).read()
         arm_api_json = json.loads(dvd_info_xml)
         logging.debug(f"dvd xml - {arm_api_json}")
         logging.debug(f"results = {arm_api_json['results']}")
@@ -251,20 +253,47 @@ def identify_dvd(job):
 
     # Track 99 detection
     # -Oy means output a python dict
-    output = arm_subprocess(["lsdvd", "-Oy", job.devpath])
-    if output:
-        try:
-            # literal_eval only accepts literals so we have to adjust the output slightly
-            tracks = literal_eval(re.sub(r"^.*\{", "{", output)).get("track", [])
-            logging.debug(f"Detected {len(tracks)} tracks")
-            if len(tracks) == 99:
-                job.has_track_99 = True
-                if cfg.arm_config["PREVENT_99"]:
-                    raise utils.RipperException("Track 99 found and PREVENT_99 is enabled")
-        except (SyntaxError, AttributeError) as e:
-            logging.error("Failed to parse lsdvd output", exc_info=e)
+    lsdvd_target = (
+        job.mountpoint
+        if sys.platform == "darwin" and job.mountpoint and os.path.isdir(job.mountpoint)
+        else job.devpath
+    )
+    tracks = _run_lsdvd_tracks(lsdvd_target)
+    if tracks:
+        logging.debug(f"Detected {len(tracks)} tracks")
+        if len(tracks) == 99:
+            job.has_track_99 = True
+            if cfg.arm_config["PREVENT_99"]:
+                raise utils.RipperException("Track 99 found and PREVENT_99 is enabled")
 
     return True
+
+
+def _run_lsdvd_tracks(target: str) -> list:
+    """Run ``lsdvd -Oy`` keeping stderr separate so libdvdread warnings don't break literal_eval."""
+    try:
+        res = subprocess.run(
+            ["lsdvd", "-Oy", target],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        logging.debug("lsdvd invocation failed for %s: %s", target, exc)
+        return []
+
+    if res.stderr:
+        logging.debug("lsdvd stderr: %s", res.stderr.strip())
+    if res.returncode != 0 or not (res.stdout or "").strip():
+        return []
+    try:
+        payload = re.sub(r"^.*?\{", "{", res.stdout, count=1, flags=re.DOTALL)
+        parsed = literal_eval(payload)
+        return parsed.get("track", []) if isinstance(parsed, dict) else []
+    except (SyntaxError, ValueError, AttributeError) as exc:
+        logging.error("Failed to parse lsdvd output", exc_info=exc)
+        return []
 
 
 def get_video_details(job):
@@ -356,7 +385,7 @@ def metadata_selector(job, title=None, year=None):
             update_job(job, search_results)
     elif cfg.arm_config['METADATA_PROVIDER'].lower() == "omdb":
         logging.debug("provider omdb")
-        search_results = metadata.call_omdb_api(str(title), str(year))
+        search_results = metadata.call_omdb_api(str(title), str(year) if year else None)
         if search_results is not None:
             update_job(job, search_results)
     else:

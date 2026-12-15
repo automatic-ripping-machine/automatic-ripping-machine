@@ -47,6 +47,22 @@ class TestSetupWithoutDisc(unittest.TestCase):
             self.run_setup(CDS.DRIVE_NOT_READY)
         self.assertNotIsInstance(raised.exception, ripper_main.utils.DriveEmptyException)
 
+    def test_full_devpath_is_not_double_prefixed(self):
+        """CHECK -d /dev/disk2 and -d /dev/rdisk2 normalize to /dev/disk2 without /dev//dev/"""
+        for raw_arg in ("/dev/disk2", "/dev/rdisk2"):
+            drives = MagicMock()
+            drive = fake_drive(CDS.TRAY_OPEN)
+            drive.mount = "/dev/disk2"
+            drives.filter_by.return_value.one.return_value = drive
+            with patch.object(ripper_main, "entry", return_value=Namespace(devpath=raw_arg, syslog=False)), \
+                    patch.object(ripper_main.logger, "create_early_logger"), \
+                    patch.object(ripper_main.utils, "arm_setup"), \
+                    patch.object(ripper_main.SystemDrives, "query", drives), \
+                    patch.object(ripper_main.time, "sleep"):
+                with self.assertRaises(ripper_main.utils.DriveEmptyException):
+                    ripper_main.setup()
+            drives.filter_by.assert_called_with(mount="/dev/disk2")
+
 
 class TestRunNotifications(unittest.TestCase):
 

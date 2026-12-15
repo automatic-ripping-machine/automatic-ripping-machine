@@ -5,6 +5,7 @@ Class definition
 import os
 import sys
 import re
+import shlex
 import getpass  # noqa E402
 import logging  # noqa: E402
 import sqlite3
@@ -47,7 +48,7 @@ class ARMInfo:
         Function to get the current arm git version
         """
         branch_len = 10
-        cmd = f"cd {self.install_path} && git branch && git log -1"
+        cmd = f"cd {shlex.quote(str(self.install_path))} && git branch && git log -1"
         git_output = ProcessHandler.arm_subprocess(cmd, True)
         git_regex = r"\*\s(\S+)\n(?:\s*\S*\n){0,10}(?:commit )([a-z\d]{5,7})"
         git_match = re.search(git_regex, git_output or "")
@@ -62,16 +63,10 @@ class ARMInfo:
 
     def get_arm_version(self):
         try:
-            version_file = open(os.path.join(self.install_path, 'VERSION'))
-
-            try:
+            with open(os.path.join(self.install_path, 'VERSION')) as version_file:
                 self.arm_version = version_file.read().strip()
-
-            except (OSError, IOError) as e:
-                logging.info(f"ARM Version error: {e}")
-                self.arm_version = "unknown"
-
-        except FileNotFoundError:
+        except (FileNotFoundError, OSError, IOError) as e:
+            logging.info(f"ARM Version error: {e}")
             self.arm_version = "unknown"
 
     def get_python_version(self):
@@ -112,8 +107,12 @@ class ARMInfo:
         """
         if os.path.isfile(self.db_file):
             conn = sqlite3.connect(self.db_file)
-            db_c = conn.cursor()
-            db_c.execute("SELECT version_num FROM alembic_version")
-            self.db_version = db_c.fetchone()[0]
+            try:
+                db_c = conn.cursor()
+                db_c.execute("SELECT version_num FROM alembic_version")
+                row = db_c.fetchone()
+                self.db_version = row[0] if row else "unknown"
+            finally:
+                conn.close()
         else:
             self.db_version = "unknown"
