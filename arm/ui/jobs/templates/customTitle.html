@@ -17,7 +17,7 @@
 				<div class="input-group-prepend">
 					<span class="input-group-text" id="searchtitle">Title</span>
 				</div>
-				<input type="text" class="form-control" aria-label="searchtitle" name="title" placeholder="title..." value="{{job.title if job.title != '' else '' }}" aria-describedby="searchtitle">
+				<input type="text" class="form-control" aria-label="searchtitle" name="title" placeholder="{{ job.title if job.title else 'Title...' }}" aria-describedby="searchtitle">
 			    <div class="invalid-tooltip">
 					Title can't be blank
 				</div>
@@ -26,7 +26,7 @@
 				<div class="input-group-prepend">
 					<span class="input-group-text" id="basic-addon1">Year</span>
 				</div>
-				<input type="text" class="form-control" name="year" aria-label="year" value="{{ job.year if job.year != '' else '' }}" aria-describedby="basic-addon1">
+				<input type="text" class="form-control" name="year" aria-label="year" placeholder="{{ job.year if job.year else 'Year...' }}" aria-describedby="basic-addon1">
 			</div>
 			<input class="form-control" name="job_id" value="{{ job.job_id }}" hidden>
 			<button class="btn btn-info btn-lg btn-block" type="submit">Set Custom Title</button>

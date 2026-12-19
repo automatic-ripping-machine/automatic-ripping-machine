@@ -126,7 +126,8 @@ def title_search():
     job_id = request.args.get('job_id')
     job = Job.query.get(job_id)
     form = TitleSearchForm(request.args)
-    if form.validate():
+    # Only validate once the form has been submitted, so the empty search box on first load isn't flagged
+    if request.args.get("save") and form.validate():
         flash(f'Search for {request.args.get("title")}, year={request.args.get("year")}', 'success')
         return redirect(url_for('route_jobs.list_titles', title=request.args.get("title"),
                                 year=request.args.get("year"), job_id=job_id))
