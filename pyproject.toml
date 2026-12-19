@@ -1,0 +1,75 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "automatic-ripping-machine"
+dynamic = ["version"]
+description = "Automatic Ripping Machine (ARM) for optical media"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "PyYAML",
+    "requests",
+    "urllib3",
+    "xmltodict",
+    "apprise",
+    "musicbrainzngs",
+    "pydvdid",
+    "prettytable",
+    "psutil",
+    "SQLAlchemy",
+    "alembic",
+    "discid",
+    "platformdirs",
+    "click",
+    "rich",
+    "mutagen",
+    "bcrypt",
+]
+
+[project.optional-dependencies]
+macos = [
+    "pyobjc-framework-DiskArbitration>=10.0",
+]
+linux = [
+    "pyudev>=0.24",
+]
+web = [
+    "Flask",
+    "Flask-SQLAlchemy",
+    "Flask-Migrate",
+    "Flask-WTF",
+    "WTForms",
+    "Flask-Login",
+    "Flask-Cors",
+    "Werkzeug",
+    "waitress",
+]
+dev = [
+    "pytest",
+    "flake8",
+]
+
+[project.scripts]
+arm = "arm.cli.main:cli"
+
+[tool.setuptools.dynamic]
+version = {file = "VERSION"}
+
+[tool.setuptools.packages.find]
+include = ["arm*"]
+
+[tool.setuptools.package-data]
+arm = [
+    "config/*.json",
+    "migrations/*.ini",
+    "migrations/*.py",
+    "migrations/versions/*.py",
+    "ui/templates/**/*",
+    "ui/static/**/*",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["test"]
+pythonpath = ["."]

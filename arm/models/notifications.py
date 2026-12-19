@@ -1,21 +1,28 @@
+from __future__ import annotations
+
 import datetime
 
-from arm.ui import db
+from sqlalchemy import Boolean, Column, DateTime, Integer, String
+
+from arm.db import Base
 
 
-class Notifications(db.Model):
+class Notifications(Base):
     """
     Class to hold the A.R.M notifications
     """
-    id = db.Column(db.Integer, autoincrement=True, primary_key=True)
-    seen = db.Column(db.Boolean)
-    trigger_time = db.Column(db.DateTime)
-    dismiss_time = db.Column(db.DateTime)
-    title = db.Column(db.String(256))
-    message = db.Column(db.String(256))
+
+    __tablename__ = "notifications"
+
+    id = Column(Integer, autoincrement=True, primary_key=True)
+    seen = Column(Boolean)
+    trigger_time = Column(DateTime)
+    dismiss_time = Column(DateTime)
+    title = Column(String(256))
+    message = Column(String(256))
     diff_time = None
-    cleared = db.Column(db.Boolean, default=False, nullable=False)
-    cleared_time = db.Column(db.DateTime)
+    cleared = Column(Boolean, default=False, nullable=False)
+    cleared_time = Column(DateTime)
 
     def __init__(self, title=None, message=None):
         self.seen = False

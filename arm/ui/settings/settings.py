@@ -15,9 +15,9 @@ Covers
 - updatesysinfo [GET]
 """
 import platform
-import importlib
 import re
 import subprocess
+import sys
 from datetime import datetime
 import os
 
@@ -29,6 +29,8 @@ from flask import render_template, request, flash, \
     redirect, Blueprint, session, url_for
 
 import arm.ui.utils as ui_utils
+from arm.core.service import ArmService
+from arm.os_platform import get_platform
 from arm.ripper.ProcessHandler import arm_subprocess
 from arm.ui import app, db
 from arm.models.job import Job
@@ -57,7 +59,10 @@ def mask_last(value, n=4):
 
 
 def is_read_only(path: os.PathLike) -> bool:
-    return not os.access(path, os.W_OK)
+    if os.path.exists(path):
+        return not os.access(path, os.W_OK)
+    parent = os.path.dirname(os.fspath(path)) or "."
+    return not os.access(parent, os.W_OK)
 
 
 route_settings.add_app_template_filter(mask_last, name='mask_last')
@@ -145,14 +150,28 @@ def settings():
 
 
 def check_hw_transcode_support():
-    cmd = f"nice {cfg.arm_config['HANDBRAKE_CLI']}"
-
-    app.logger.debug(f"Sending command: {cmd}")
     hw_support_status = {
         "nvidia": False,
         "intel": False,
-        "amd": False
+        "amd": False,
+        "videotoolbox": False,
     }
+    if sys.platform == "darwin":
+        try:
+            caps = get_platform().detect_hw_encoders(
+                cfg.arm_config.get("HANDBRAKE_CLI", "HandBrakeCLI"),
+                cfg.arm_config.get("FFMPEG_CLI", "ffmpeg"),
+            )
+            hw_support_status["videotoolbox"] = bool(
+                caps.vt_h264 or caps.vt_h265 or caps.vt_h265_10bit
+            )
+        except Exception as exc:
+            app.logger.debug(f"VideoToolbox detection failed: {exc}")
+        return hw_support_status
+
+    cmd = f"nice {cfg.arm_config['HANDBRAKE_CLI']}"
+
+    app.logger.debug(f"Sending command: {cmd}")
     try:
         hand_brake_output = arm_subprocess(f"{cmd}", shell=True, check=True)
 
@@ -197,7 +216,7 @@ def save_settings():
                 settings_file.write(arm_cfg)
                 settings_file.close()
             success = True
-            importlib.reload(cfg)
+            cfg.reload_config()
             # Set the ARM Log level to the config
             app.logger.info(f"Setting log level to: {cfg.arm_config['LOGLEVEL']}")
             app.logger.setLevel(cfg.arm_config['LOGLEVEL'])
@@ -220,7 +239,7 @@ def save_ui_settings():
     """
     form = UiSettingsForm()
     success = False
-    arm_ui_cfg = UISettings.query.get(1)
+    arm_ui_cfg = db.session.get(UISettings, 1)
     if form.validate_on_submit():
         use_icons = (str(form.use_icons.data).strip().lower() == "true")
         save_remote_images = (str(form.save_remote_images.data).strip().lower() == "true")
@@ -232,10 +251,8 @@ def save_ui_settings():
         arm_ui_cfg.database_limit = format(form.database_limit.data)
         arm_ui_cfg.notify_refresh = format(form.notify_refresh.data)
         db.session.commit()
+        app.jinja_env.globals.update(armui_cfg=ui_utils._ui_settings_snapshot(arm_ui_cfg))
         success = True
-    # Masking the jinja update, otherwise an error is thrown
-    # sqlalchemy.orm.exc.DetachedInstanceError: Instance <UISettings at 0x7f294c109fd0>
-    # app.jinja_env.globals.update(armui_cfg=arm_ui_cfg)
     return {'success': success, 'settings': str(arm_ui_cfg), 'form': 'arm ui settings'}
 
 
@@ -249,6 +266,7 @@ def save_abcde():
     """
     success = False
     abcde_cfg_str = ""
+    clean_abcde_str = ""
     form = AbcdeForm()
     if form.validate():
         app.logger.debug(f"routes.save_abcde: Saving new abcde.conf: {cfg.abcde_config_path}")
@@ -262,7 +280,7 @@ def save_abcde():
                 abcde_file.close()
             success = True
             # Update the abcde config
-            cfg.abcde_config = clean_abcde_str
+            cfg.reload_config()
         except OSError as e:
             app.logger.error(f"{cfg.abcde_config_path} is read-only", exc_info=e)
 
@@ -291,7 +309,7 @@ def save_apprise_cfg():
                 settings_file.write(apprise_cfg)
                 settings_file.close()
             success = True
-            importlib.reload(cfg)
+            cfg.reload_config()
         except OSError as e:
             app.logger.error(f"{cfg.apprise_config_path} is read-only", exc_info=e)
     # If we get to here there was no post data
@@ -364,6 +382,7 @@ def drive_eject(eject_id):
     # toggle open/close (with non-critical error)
     if (error := drive.eject(method="toggle")) is not None:
         flash(error, "error")
+    db.session.commit()
     return redirect(url_for(REDIRECT_SETTINGS))
 
 
@@ -386,44 +405,39 @@ def drive_remove(remove_id):
     return redirect(url_for(REDIRECT_SETTINGS))
 
 
+_SETTINGS_URL = "/settings"
+
+
 @route_settings.route('/drive/manual/<manual_id>')
 @login_required
 def drive_manual(manual_id):
     """
     Manually start a job on ARM
     """
-
     drive = SystemDrives.query.filter_by(drive_id=manual_id).first()
-    dev_path = drive.mount.removeprefix('/dev/')
+    if drive is None:
+        flash(f"Drive {manual_id} not found", "danger")
+        return redirect(_SETTINGS_URL)
 
-    cmd = os.path.join(
-        cfg.arm_config["INSTALLPATH"],
-        f"scripts/docker/docker_arm_wrapper.sh {dev_path}",
-    )
-    app.logger.debug(f"Running command[{cmd}]")
+    if str(drive.mount or "").startswith(("drutil:", "ioreg:")):
+        drive_utils.drives_update()
+        drive = SystemDrives.query.filter_by(drive_id=manual_id).first()
+    if drive is None or str(drive.mount or "").startswith(("drutil:", "ioreg:")):
+        flash("No disc inserted in drive (tray is empty). Insert a disc and try again.", "warning")
+        return redirect(_SETTINGS_URL)
 
-    # Manually start ARM if the udev rules are not working for some reason
     try:
-        manual_process = subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        stdout, stderr = manual_process.communicate()
-
-        if manual_process.returncode != 0:
-            raise subprocess.CalledProcessError(manual_process.returncode, cmd, output=stdout, stderr=stderr)
-
-        message = f"Manually starting a job on Drive: '{drive.name}'"
+        pid = ArmService().start_rip(drive.mount, background=True)
+        message = f"Manually starting a job on Drive: '{drive.name}' (PID {pid})"
         status = "success"
-        app.logger.debug(stdout)
-
-    except subprocess.CalledProcessError as e:
+    except Exception as e:
         message = f"Failed to start a job on Drive: '{drive.name}' See logs for info"
         status = "danger"
         app.logger.error(message)
         app.logger.error(f"error: {e}")
-        app.logger.error(f"stdout: {e.output}")
-        app.logger.error(f"stderr: {e.stderr}")
 
     flash(message, status)
-    return redirect('/settings')
+    return redirect(_SETTINGS_URL)
 
 
 @route_settings.route('/testapprise')

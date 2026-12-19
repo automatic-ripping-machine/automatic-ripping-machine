@@ -77,8 +77,9 @@ def check_db_version(install_path, db_file):
     from alembic.config import Config  # noqa: F811
     import sqlite3
     import flask_migrate
+    import arm.db as arm_db
 
-    mig_dir = os.path.join(install_path, path_migrations)
+    mig_dir = str(Path(arm_db.__file__).resolve().parent / "migrations")
 
     config = Config()
     config.set_main_option("script_location", mig_dir)
@@ -93,17 +94,17 @@ def check_db_version(install_path, db_file):
 
         if not os.path.isfile(db_file):
             app.logger.debug("Can't create database file.  This could be a permissions issue.  Exiting...")
-        else:
-            # Only run the below if the db exists
-            # Check to see if db is at current revision
-            head_revision = script.get_current_head()
-            app.logger.debug("Alembic Head is: " + head_revision)
+            return
 
-            conn = sqlite3.connect(db_file)
-            c = conn.cursor()
+    head_revision = script.get_current_head()
+    app.logger.debug("Alembic Head is: " + str(head_revision))
 
+    conn = sqlite3.connect(db_file)
+    try:
+        c = conn.cursor()
         c.execute('SELECT version_num FROM alembic_version')
-        db_version = c.fetchone()[0]
+        row = c.fetchone()
+        db_version = row[0] if row else None
         app.logger.debug(f"Database version is: {db_version}")
         if head_revision == db_version:
             app.logger.info("Database is up to date")
@@ -118,13 +119,16 @@ def check_db_version(install_path, db_file):
             app.logger.info("Upgrade complete.  Validating version level...")
 
             c.execute("SELECT version_num FROM alembic_version")
-            db_version = c.fetchone()[0]
+            row = c.fetchone()
+            db_version = row[0] if row else None
             app.logger.debug(f"Database version is: {db_version}")
             if head_revision == db_version:
                 app.logger.info("Database is now up to date")
             else:
                 app.logger.error(f"Database is still out of date. "
                                  f"Head is {head_revision} and database is {db_version}.  Exiting arm.")
+    finally:
+        conn.close()
 
 
 def arm_alembic_get():
@@ -133,11 +137,10 @@ def arm_alembic_get():
     """
     from alembic.script import ScriptDirectory
     from alembic.config import Config
-
-    install_path = cfg.arm_config['INSTALLPATH']
+    import arm.db as arm_db
 
     # Get the arm alembic current head revision
-    mig_dir = os.path.join(install_path, path_migrations)
+    mig_dir = str(Path(arm_db.__file__).resolve().parent / "migrations")
     config = Config()
     config.set_main_option("script_location", mig_dir)
     script = ScriptDirectory.from_config(config)
@@ -150,9 +153,13 @@ def arm_db_get():
     """
     Get the Alembic Head revision
     """
-    alembic_db = AlembicVersion()
-    db_revision = alembic_db.query.first()
-    app.logger.debug(f"Database Head is: {db_revision.version_num}")
+    try:
+        alembic_db = AlembicVersion()
+        db_revision = alembic_db.query.first()
+    except SQLAlchemyError as exc:
+        app.logger.debug(f"Database version query failed: {exc}")
+        return None
+    app.logger.debug(f"Database Head is: {db_revision.version_num if db_revision else None}")
     return db_revision
 
 
@@ -173,7 +180,7 @@ def arm_db_check():
         db_exists = True
         # Get the database alembic version
         db_revision = arm_db_get()
-        if db_revision.version_num == head_revision:
+        if db_revision is not None and db_revision.version_num == head_revision:
             db_current = True
             app.logger.debug(
                 f"Database is current. Head: {head_revision}" +
@@ -182,7 +189,7 @@ def arm_db_check():
             db_current = False
             app.logger.info(
                 "Database is not current, update required." +
-                f" Head: {head_revision} DB: {db_revision.version_num}")
+                f" Head: {head_revision} DB: {db_revision.version_num if db_revision else None}")
     else:
         db_exists = False
         db_current = False
@@ -200,6 +207,22 @@ def arm_db_check():
     return db
 
 
+def _ui_settings_snapshot(armui_cfg):
+    """Return a plain dict copy of UISettings so Jinja globals never hold a detached ORM instance."""
+    if armui_cfg is None:
+        return None
+    return {
+        "id": armui_cfg.id,
+        "use_icons": armui_cfg.use_icons,
+        "save_remote_images": armui_cfg.save_remote_images,
+        "bootstrap_skin": armui_cfg.bootstrap_skin,
+        "language": armui_cfg.language,
+        "index_refresh": armui_cfg.index_refresh,
+        "database_limit": armui_cfg.database_limit,
+        "notify_refresh": armui_cfg.notify_refresh,
+    }
+
+
 def arm_db_cfg():
     """
     Check if the database exists prior to creating global ui settings
@@ -213,8 +236,8 @@ def arm_db_cfg():
     # if the database has been updated
     # UISettings could be incorrect, return None
     try:
-        armui_cfg = UISettings.query.get(1)
-        app.jinja_env.globals.update(armui_cfg=armui_cfg)
+        armui_cfg = db.session.get(UISettings, 1)
+        app.jinja_env.globals.update(armui_cfg=_ui_settings_snapshot(armui_cfg))
     except Exception as e:
         app.logger.debug(f"arm_cfg request error {e}")
         armui_cfg = None
@@ -229,17 +252,18 @@ def arm_db_migrate():
     Migrate the existing database to the newest version, keeping user data
     """
     import flask_migrate
+    import arm.db as arm_db
 
-    install_path = cfg.arm_config['INSTALLPATH']
     db_file = cfg.arm_config['DBFILE']
-    mig_dir = os.path.join(install_path, path_migrations)
+    mig_dir = str(Path(arm_db.__file__).resolve().parent / "migrations")
 
     head_revision = arm_alembic_get()
     db_revision = arm_db_get()
+    db_ver = db_revision.version_num if db_revision else None
 
     app.logger.info(
         "Database out of date." +
-        f" Head is {head_revision} and database is {db_revision.version_num}." +
+        f" Head is {head_revision} and database is {db_ver}." +
         " Upgrading database...")
     with app.app_context():
         time = datetime.now()
@@ -253,15 +277,16 @@ def arm_db_migrate():
 
     # Check the update worked
     db_revision = arm_db_get()
-    app.logger.info(f"ARM head: {head_revision} database: {db_revision.version_num}")
-    if head_revision == db_revision.version_num:
+    db_ver = db_revision.version_num if db_revision else None
+    app.logger.info(f"ARM head: {head_revision} database: {db_ver}")
+    if head_revision == db_ver:
         app.logger.info("Database is now up to date")
         arm_db_initialise()
     else:
         app.logger.error(
             "Database is still out of date. " +
             f"Head is {head_revision} and database " +
-            f"is {db_revision.version_num}.  Exiting arm.")
+            f"is {db_ver}.  Exiting arm.")
 
 
 def arm_db_initialise():
@@ -338,6 +363,12 @@ def clean_for_filename(string):
 
 def getsize(path):
     """Simple function to get the free space left in a path"""
+    import sys
+
+    if sys.platform == "darwin":
+        from arm.core.utils import get_volume_space
+
+        return get_volume_space(path)[1] / 1_000_000_000
     path_stats = os.statvfs(path)
     free = (path_stats.f_bavail * path_stats.f_frsize)
     free_gb = free / 1073741824
@@ -350,7 +381,10 @@ def generate_comments():
     allows us to easily add more settings later
     :return: json
     """
-    comments_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "comments.json")
+    ui_dir = os.path.dirname(os.path.abspath(__file__))
+    config_comments = os.path.join(os.path.dirname(ui_dir), "config", "comments.json")
+    legacy_comments = os.path.join(ui_dir, "comments.json")
+    comments_file = config_comments if os.path.isfile(config_comments) else legacy_comments
     try:
         with open(comments_file, "r") as comments_read_file:
             try:
@@ -503,6 +537,34 @@ def job_dupe_check(crc_id):
     return False, None
 
 
+def _select_tmdb_metadata(func, query, year, imdb_id):
+    """Dispatch TMDB metadata lookup by ``func``."""
+    app.logger.debug(f"provider tmdb - function: {func}")
+    if func == "search":
+        return tmdb_search(str(query), str(year))
+    if func == "get_details":
+        if query:
+            app.logger.debug("provider tmdb - using: get_tmdb_poster")
+            return get_tmdb_poster(str(query), str(year))
+        if imdb_id:
+            app.logger.debug("provider tmdb - using: tmdb_find")
+            return tmdb_find(imdb_id)
+        app.logger.debug("No title or imdb provided")
+    return None
+
+
+def _select_omdb_metadata(func, query, year, imdb_id):
+    """Dispatch OMDb metadata lookup by ``func``."""
+    app.logger.debug(f"provider omdb - function: {func}")
+    if func == "search":
+        return call_omdb_api(str(query), str(year))
+    if func == "get_details":
+        return call_omdb_api(
+            title=str(query), year=str(year) if year else "", imdb_id=imdb_id or "", plot="full"
+        )
+    return None
+
+
 def metadata_selector(func, query="", year="", imdb_id=""):
     """
     Used to switch between OMDB or TMDB as the metadata provider
@@ -515,29 +577,13 @@ def metadata_selector(func, query="", year="", imdb_id=""):
 
     :return: json/dict object
     """
-    return_function = None
-    if cfg.arm_config['METADATA_PROVIDER'].lower() == "tmdb":
-        app.logger.debug(f"provider tmdb - function: {func}")
-        if func == "search":
-            return_function = tmdb_search(str(query), str(year))
-        elif func == "get_details":
-            if query:
-                app.logger.debug("provider tmdb - using: get_tmdb_poster")
-                return_function = get_tmdb_poster(str(query), str(year))
-            elif imdb_id:
-                app.logger.debug("provider tmdb - using: tmdb_find")
-                return_function = tmdb_find(imdb_id)
-            app.logger.debug("No title or imdb provided")
-
-    elif cfg.arm_config['METADATA_PROVIDER'].lower() == "omdb":
-        app.logger.debug(f"provider omdb - function: {func}")
-        if func == "search":
-            return_function = call_omdb_api(str(query), str(year))
-        elif func == "get_details":
-            return_function = call_omdb_api(title=str(query), year=str(year), imdb_id=str(imdb_id), plot="full")
-    else:
-        app.logger.debug("Unknown metadata selected")
-    return return_function
+    provider = cfg.arm_config['METADATA_PROVIDER'].lower()
+    if provider == "tmdb":
+        return _select_tmdb_metadata(func, query, year, imdb_id)
+    if provider == "omdb":
+        return _select_omdb_metadata(func, query, year, imdb_id)
+    app.logger.debug("Unknown metadata selected")
+    return None
 
 
 def fix_permissions(j_id):
@@ -571,8 +617,8 @@ def fix_permissions(j_id):
     # Build return json dict
     return_json = {"success": False, "mode": "fixperms", "folder": str(directory_to_traverse), "path": str(job.path)}
     # Set defaults as fail-safe
-    uid = 1000
-    gid = 1000
+    uid = os.getuid() if hasattr(os, "getuid") else 1000
+    gid = os.getgid() if hasattr(os, "getgid") else 1000
     try:
         corrected_chmod_value = int(str(job.config.CHMOD_VALUE), 8)
         app.logger.info(f"Setting permissions to: {job.config.CHMOD_VALUE} on: {directory_to_traverse}")
@@ -619,7 +665,7 @@ def send_to_remote_db(job_id):
           f"&y={job.year}&imdb={job.imdb_id}" \
           f"&hnt={job.hasnicetitle}&l={job.label}&vt={job.video_type}"
     app.logger.debug(url.replace(api_key, "<api_key>"))
-    response = requests.get(url)
+    response = requests.get(url, timeout=30)
     req = json.loads(response.text)
     app.logger.debug("req= " + str(req))
     job_dict = job.get_d().items()
@@ -758,7 +804,7 @@ def get_processor_name():
     if platform.system() == "Windows":
         cpu_info = platform.processor()
     elif platform.system() == "Darwin":
-        cpu_info = subprocess.check_output(['/usr/sbin/sysctl', "-n", "machdep.cpu.brand_string"]).strip()
+        cpu_info = subprocess.check_output(['/usr/sbin/sysctl', "-n", "machdep.cpu.brand_string"]).strip().decode()
     elif platform.system() == "Linux":
         command = "cat /proc/cpuinfo"
         fulldump = str(subprocess.check_output(command, shell=True).strip())
@@ -809,7 +855,7 @@ def job_id_validator(job_id):
     try:
         int(job_id.strip())
         valid = True
-    except AttributeError:
+    except (AttributeError, ValueError, TypeError):
         valid = False
     return valid
 
@@ -869,7 +915,7 @@ def import_movie_add(poster_image, imdb_id, movie_group, my_path):
     }
     app.logger.debug(movie_dict)
     # Create the new job and use the found values
-    new_movie = Job("/dev/sr0")
+    new_movie = Job()
     new_movie.title = movie_dict['title']
     new_movie.year = movie_dict['year']
     new_movie.crc_id = hash_object.hexdigest()
@@ -899,7 +945,7 @@ def get_git_revision_hash() -> str:
         # Trunkate to seven characters (aligns with the github commit values reported)
         git_hash = git_hash[:7]
         app.logger.debug(f"GIT revision: {git_hash}")
-    except subprocess.CalledProcessError as e:
+    except (subprocess.CalledProcessError, OSError) as e:
         app.logger.debug(f"GIT revision error: {e}")
 
     return git_hash
@@ -909,10 +955,10 @@ def get_git_revision_short_hash() -> str:
     """Get short hash of current git commit"""
     git_hash: str = 'unknown'
     try:
-        subprocess.check_output(['git', 'rev-parse', '--short', 'HEAD'],
-                                cwd=cfg.arm_config['INSTALLPATH'],
-                                stderr=subprocess.DEVNULL).decode('ascii').strip()
-    except subprocess.CalledProcessError as e:
+        git_hash = subprocess.check_output(['git', 'rev-parse', '--short', 'HEAD'],
+                                           cwd=cfg.arm_config['INSTALLPATH'],
+                                           stderr=subprocess.DEVNULL).decode('ascii').strip()
+    except (subprocess.CalledProcessError, OSError) as e:
         app.logger.debug(f"GIT revision error: {e}")
 
     return git_hash
@@ -983,7 +1029,7 @@ def git_check_version():
         remote_version = subprocess.check_output(
             'git show origin/HEAD:VERSION', shell=True, cwd=install_path, stderr=subprocess.DEVNULL
         ).decode('ascii').strip()
-    except subprocess.CalledProcessError as e:
+    except (subprocess.CalledProcessError, OSError) as e:
         app.logger.debug(f"Error - ARM Remote Version error: {e}")
         remote_version = "Unknown"
 

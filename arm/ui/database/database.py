@@ -19,13 +19,9 @@ import arm.config.config as cfg
 from arm.ui.metadata import get_omdb_poster
 from arm.ui.forms import DBUpdate
 
-app.app_context().push()
 route_database = Blueprint('route_database', __name__,
                            template_folder='templates',
                            static_folder='../static')
-
-# This attaches the armui_cfg globally to let the users use any bootswatch skin from cdn
-armui_cfg = ui_utils.arm_db_cfg()
 
 
 @route_database.route('/database')
@@ -45,13 +41,16 @@ def view_database():
 
     # Check for database file
     if os.path.isfile(cfg.arm_config['DBFILE']):
-        jobs = Job.query.order_by(db.desc(Job.job_id)).paginate(page=page,
-                                                                max_per_page=int(
-                                                                    armui_cfg.database_limit),
-                                                                error_out=False)
+        db_limit = int(armui_cfg.database_limit) if armui_cfg else 200
+        jobs = db.paginate(
+            db.select(Job).order_by(db.desc(Job.job_id)),
+            page=page,
+            max_per_page=db_limit,
+            error_out=False,
+        )
     else:
         app.logger.error('ERROR: /database no database, file doesnt exist')
-        jobs = {}
+        return redirect('/')
 
     session["page_title"] = "Database"
 

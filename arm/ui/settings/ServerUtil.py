@@ -3,16 +3,25 @@ Class definition
  Server - class for managing system utilisation
 """
 
+import sys
+
 import psutil
 
 import arm.config.config as cfg
+from arm.core.utils import get_macos_cpu_temp, get_volume_space
 from arm.ui import app
 from flask import flash
+
+# Prime psutil's non-blocking CPU percent baseline once at import time.
+try:
+    psutil.cpu_percent(interval=None)
+except EnvironmentError:
+    pass
 
 
 class ServerUtil():
     cpu_util = 0.0
-    cpu_temp = 0.0
+    cpu_temp = None
     memory_free = 0.0
     memory_used = 0.0
     memory_percent = 0.0
@@ -36,12 +45,20 @@ class ServerUtil():
 
     def get_cpu_util(self):
         try:
-            self.cpu_util = psutil.cpu_percent()
+            self.cpu_util = psutil.cpu_percent(interval=None)
         except EnvironmentError:
             self.cpu_util = 0
         app.logger.debug(f"Server CPU Util: {self.cpu_util}")
 
     def get_cpu_temp(self):
+        if sys.platform == "darwin":
+            self.cpu_temp = get_macos_cpu_temp()
+            app.logger.debug(f"Server CPU Temp:  {self.cpu_temp}")
+            return
+        if not hasattr(psutil, "sensors_temperatures"):
+            self.cpu_temp = None
+            app.logger.debug(f"Server CPU Temp:  {self.cpu_temp}")
+            return
         try:
             temps = psutil.sensors_temperatures()
             app.logger.debug(f"cpu_temp: {temps}")
@@ -69,7 +86,7 @@ class ServerUtil():
             # cpu temperature - unknown devices
             else:
                 self.cpu_temp = 0
-        except EnvironmentError:
+        except (AttributeError, EnvironmentError):
             self.cpu_temp = 0
         app.logger.debug(f"Server CPU Temp:  {self.cpu_temp}")
 
@@ -90,10 +107,10 @@ class ServerUtil():
     def get_disk_space(self, filepath):
         # Hard drive space
         try:
-            disk_space = psutil.disk_usage(filepath).free
-            disk_space = round(disk_space / 1073741824, 1)
-            disk_percent = psutil.disk_usage(filepath).percent
-        except FileNotFoundError:
+            _total, avail_bytes, disk_percent = get_volume_space(filepath)
+            divisor = 1_000_000_000 if sys.platform == "darwin" else 1073741824
+            disk_space = round(avail_bytes / divisor, 1)
+        except OSError:
             disk_space = 0
             disk_percent = 0
             app.logger.debug("ARM folders not found")

@@ -15,14 +15,18 @@ import logging
 import os
 import re
 import shlex
-import shutil
 import subprocess
 from time import sleep, time
+from typing import Optional
 
 import arm.config.config as cfg
+from arm.core.progress import JobProgressReporter
+from arm.core.utils import ensure_within_dir, safe_path_component
 from arm.models import SystemDrives, Track
 from arm.models.job import JobState
+from arm.os_platform import get_platform
 from arm.ripper import utils
+from arm.ripper.makemkv_key import key_is_present, update_makemkv_key
 from arm.ripper.utils import notify
 from arm.ui import db
 
@@ -644,14 +648,39 @@ def makemkv_backup(job, rawpath):
         "--decrypt",
     ]
     cmd += shlex.split(job.config.MKV_ARGS)
+    disc_arg = (
+        f"disc:{job.drive.mdisc:d}"
+        if job.drive is not None and job.drive.mdisc is not None
+        else get_platform().resolve_makemkv_disc_arg(job.devpath)
+    )
     cmd += [
         f"--minlength={job.config.MINLENGTH}",
-        f"--progress={progress_log(job)}",
-        f"disc:{job.drive.mdisc:d}",
+        "--progress=-same",
+        disc_arg,
         rawpath,
     ]
     logging.info("Backing up disc")
-    collections.deque(run(cmd, OutputType.MSG), maxlen=0)
+    reporter = JobProgressReporter(getattr(job, "job_id", None))
+    collections.deque(run(cmd, OutputType.MSG, progress_reporter=reporter, stage="ripping"), maxlen=0)
+
+
+def _normalize_mount_path(path):
+    """Canonicalize device paths so /dev/rdiskN and /dev/diskN match."""
+    if not path:
+        return ""
+    return re.sub(r"^(/dev/)r(disk\d+(?:s\d+)?)$", r"\1\2", str(path).strip())
+
+
+def _resolve_mdisc_fallback(job):
+    """Resolve MakeMKV disc index from job.drive or platform resolve_makemkv_disc_arg."""
+    if job.drive is not None and job.drive.mdisc is not None:
+        return job.drive.mdisc
+    disc_arg = get_platform().resolve_makemkv_disc_arg(job.devpath)
+    if isinstance(disc_arg, str) and disc_arg.startswith("disc:"):
+        idx_str = disc_arg.split(":", 1)[1].strip()
+        if idx_str.isdigit():
+            return int(idx_str)
+    return None
 
 
 def makemkv_mkv(job, rawpath):
@@ -666,7 +695,10 @@ def makemkv_mkv(job, rawpath):
     mode = utils.get_drive_mode(job.devpath)
     logging.info(f"Job running in {mode} mode")
     # Get track info form mkv rip
-    get_track_info(job.drive.mdisc, job)
+    mdisc = _resolve_mdisc_fallback(job)
+    if mdisc is None:
+        raise ValueError(f"No MakeMKV disc index found for device {job.devpath}")
+    get_track_info(mdisc, job)
     # route to ripping functions.
     if job.config.MAINFEATURE:
         # Filesize first: extras can have more chapters than the film (#1832)
@@ -701,14 +733,15 @@ def makemkv_mkv(job, rawpath):
         ]
         cmd += shlex.split(job.config.MKV_ARGS)
         cmd += [
-            f"--progress={progress_log(job)}",
-            f"dev:{job.devpath}",
+            "--progress=-same",
+            _disc_arg_for_job(job),
             "all",
             rawpath,
             f"--minlength={job.config.MINLENGTH}",
         ]
         logging.info("Process all tracks from disc.")
-        collections.deque(run(cmd, OutputType.MSG), maxlen=0)
+        reporter = JobProgressReporter(getattr(job, "job_id", None))
+        collections.deque(run(cmd, OutputType.MSG, progress_reporter=reporter, stage="ripping"), maxlen=0)
     else:
         process_single_tracks(job, rawpath, 'auto')
 
@@ -727,34 +760,51 @@ def makemkv(job):
     logging.info(f"Starting MakeMKV rip. Method is {job.config.RIPMETHOD}")
     # get MakeMKV disc number
     # Fix: Check if job.drive is None before accessing job.drive.mdisc
+    disc_index = None
     if job.drive is None or job.drive.mdisc is None:
         logging.debug("Storing new MakeMKV disc numbers to database.")
-        disc_index = None
+        norm_job_dev = _normalize_mount_path(job.devpath)
         with db.session.no_autoflush:
             for drive in get_drives(job):
-                for db_drive in SystemDrives.query.filter_by(mount=drive.mount).all():
-                    db_drive.mdisc = drive.index
-                    db.session.add(db_drive)
-                    # Track disc index for current job's device
-                    if drive.mount == job.devpath:
-                        disc_index = drive.index
+                norm_drive_mount = _normalize_mount_path(drive.mount)
+                mount_candidates = {m for m in (drive.mount, norm_drive_mount) if m}
+                if not mount_candidates:
+                    continue
+                for candidate in mount_candidates:
+                    for db_drive in SystemDrives.query.filter_by(mount=candidate).all():
+                        db_drive.mdisc = drive.index
+                        db.session.add(db_drive)
+                        # Track disc index for current job's device
+                        if norm_drive_mount and norm_drive_mount == norm_job_dev:
+                            disc_index = drive.index
         db.session.commit()
         # Refresh job to get updated drive relationship
         db.session.refresh(job)
-        # If job.drive is still None after refresh, log warning with available info
-        if job.drive is None:
-            # Everything below reads job.drive.mdisc, so stop with a clear error
-            # instead of an AttributeError on None.
-            if disc_index is not None:
-                message = (f"Drive {job.devpath} (MakeMKV disc index {disc_index}) "
-                           f"is not linked to job {job.job_id}")
-            else:
-                message = f"No drive found for device {job.devpath}"
-            logging.error(message)
-            raise ValueError(message)
-    logging.info(f"MakeMKV disc number: {job.drive.mdisc:d}")
+
+    if job.drive is None:
+        if disc_index is not None:
+            message = (f"Drive {job.devpath} (MakeMKV disc index {disc_index}) "
+                       f"is not linked to job {job.job_id}")
+        else:
+            message = f"No drive found for device {job.devpath}"
+        logging.error(message)
+        raise ValueError(message)
+
+    mdisc = job.drive.mdisc
+    if mdisc is None:
+        mdisc = disc_index if disc_index is not None else _resolve_mdisc_fallback(job)
+        if mdisc is not None:
+            job.drive.mdisc = mdisc
+            db.session.commit()
+
+    if mdisc is None:
+        message = f"No MakeMKV disc index found for device {job.devpath}"
+        logging.error(message)
+        raise ValueError(message)
+    logging.info(f"MakeMKV disc number: {mdisc:d}")
     # get filesystem in order
-    rawpath = setup_rawpath(job, os.path.join(str(job.config.RAW_PATH), str(job.title)))
+    safe_title = safe_path_component(str(getattr(job, "title", None) or "disc"), fallback="disc")
+    rawpath = setup_rawpath(job, os.path.join(str(job.config.RAW_PATH), safe_title))
     logging.info(f"Processing files to: {rawpath}")
     # Rip BluRay
     if (job.config.RIPMETHOD in ("backup", "backup_dvd")) and job.disctype == "bluray":
@@ -785,15 +835,19 @@ def rip_mainfeature(job, track, rawpath):
     ]
     cmd += shlex.split(job.config.MKV_ARGS)
     cmd += [
-        f"--progress={progress_log(job)}",
-        f"dev:{job.devpath}",
+        "--progress=-same",
+        _disc_arg_for_job(job),
         track.track_number,
         rawpath,
         f"--minlength={job.config.MINLENGTH}",
     ]
     logging.info("Ripping main feature")
     # Possibly update db to say track was ripped
-    collections.deque(run(cmd, OutputType.MSG), maxlen=0)
+    reporter = JobProgressReporter(getattr(job, "job_id", None))
+    collections.deque(
+        run(cmd, OutputType.MSG, progress_reporter=reporter, stage="ripping", current_track="1/1"),
+        maxlen=0,
+    )
 
 
 def process_single_tracks(job, rawpath, mode: str):
@@ -841,8 +895,8 @@ def process_single_tracks(job, rawpath, mode: str):
         cmd += shlex.split(job.config.MKV_ARGS)
         cmd += [
             f"--minlength={job.config.MINLENGTH}",
-            f"--progress={logfile_base}",
-            f"dev:{job.devpath}",
+            "--progress=-same",
+            _disc_arg_for_job(job),
             track.track_number,
             rawpath,
         ]
@@ -859,8 +913,22 @@ def process_single_tracks(job, rawpath, mode: str):
                 f.write(f"\nBINF:{int(time())},{process_index},{len(tracks_to_process)},0000")
 
         logging.debug("Starting to rip single track.")
-        collections.deque(run(cmd, OutputType.MSG), maxlen=0)
+        reporter = JobProgressReporter(getattr(job, "job_id", None))
+        track_label = f"{process_index}/{len(tracks_to_process)}"
+        collections.deque(
+            run(cmd, OutputType.MSG, progress_reporter=reporter, stage="ripping", current_track=track_label),
+            maxlen=0,
+        )
         process_index += 1
+
+
+def _disc_arg_for_job(job) -> str:
+    """Return 'disc:<N>' from job.drive.mdisc when known, else resolve via platform."""
+    drive = getattr(job, "drive", None)
+    mdisc = getattr(drive, "mdisc", None) if drive is not None else None
+    if mdisc is not None:
+        return f"disc:{int(mdisc)}"
+    return get_platform().resolve_makemkv_disc_arg(job.devpath)
 
 
 def setup_rawpath(job, raw_path):
@@ -873,7 +941,8 @@ def setup_rawpath(job, raw_path):
     Returns:
         str: modified path
     """
-
+    raw_base = str(job.config.RAW_PATH)
+    raw_path = ensure_within_dir(raw_base, raw_path)
     logging.info(f"Destination is {raw_path}")
     if not os.path.exists(raw_path):
         try:
@@ -883,7 +952,9 @@ def setup_rawpath(job, raw_path):
             logging.error(err)
     else:
         logging.info(f"{raw_path} exists.  Adding timestamp.")
-        raw_path = os.path.join(str(job.config.RAW_PATH), f"{job.title}_{job.stage}")
+        safe_title = safe_path_component(str(getattr(job, "title", None) or "disc"), fallback="disc")
+        safe_stage = safe_path_component(str(getattr(job, "stage", None) or "0"), fallback="0")
+        raw_path = ensure_within_dir(raw_base, os.path.join(raw_base, f"{safe_title}_{safe_stage}"))
         logging.info(f"raw_path is {raw_path}")
         try:
             os.makedirs(raw_path)
@@ -900,45 +971,39 @@ def prep_mkv():
     Raises:
         UpdateKeyRunTimeError
     """
-    cmd = [
-        shutil.which("bash") or "/bin/bash",
-        os.path.join(cfg.arm_config["INSTALLPATH"], "scripts/update_key.sh"),
-    ]
+    platform = get_platform()
+    settings_path = platform.makemkv_settings_path()
+    perma_key = cfg.arm_config.get("MAKEMKV_PERMA_KEY") or ""
     # if MAKEMKV_PERMA_KEY is populated, use it directly - no need to fetch the beta key,
     # so the network-specific fallback handling below doesn't apply here
-    if cfg.arm_config['MAKEMKV_PERMA_KEY'] is not None and cfg.arm_config['MAKEMKV_PERMA_KEY'] != "":
+    if perma_key:
         logging.debug("MAKEMKV_PERMA_KEY populated, using that...")
-        # add MAKEMKV_PERMA_KEY as an argument to the command
-        cmd += [cfg.arm_config['MAKEMKV_PERMA_KEY']]
-        try:
-            logging.info("Updating MakeMKV key...")
-            proc = subprocess.run(cmd, capture_output=True, check=True)
-            stdout = proc.stdout.decode("utf-8")
-            logging.debug(f"Command Output for update_key.sh: {stdout.splitlines()}")
-        except subprocess.CalledProcessError as err:
-            raise UpdateKeyRunTimeError(err.returncode, cmd, output=err.stdout.decode("utf-8")) from err
+        logging.info("Updating MakeMKV key...")
+        if not update_makemkv_key(settings_path, perma_key=perma_key):
+            raise UpdateKeyRunTimeError(
+                UpdateKeyErrorCodes.INVALID_MAKEMKV_SERIAL,
+                ["update_makemkv_key", str(settings_path), "<redacted>"],
+            )
         return
 
-    try:
-        logging.info("Updating MakeMKV key...")
-        proc = subprocess.run(cmd, capture_output=True, check=True)
-        stdout = proc.stdout.decode("utf-8")
-        logging.debug(f"Command Output for update_key.sh: {stdout.splitlines()}")
-    except subprocess.CalledProcessError as err:
-        error_code = UpdateKeyErrorCodes(err.returncode)
+    logging.info("Updating MakeMKV key...")
+    if not update_makemkv_key(settings_path):
         # A URL_ERROR means the beta-key scrape source (forum.makemkv.com) was
         # unreachable - a transient network issue, not a problem with the key
         # itself. If we already have a working key on disk from a previous
         # successful update, fall back to it instead of aborting the whole
         # job. See: https://github.com/automatic-ripping-machine/automatic-ripping-machine/issues/1785
-        if error_code == UpdateKeyErrorCodes.URL_ERROR and _makemkv_key_present():
+        if _makemkv_key_present():
             logging.warning(
                 "Failed to refresh the MakeMKV key due to a network error while "
                 "fetching the current beta key. A key already exists in "
                 "settings.conf, so continuing the job with it instead of aborting."
             )
             return
-        raise UpdateKeyRunTimeError(err.returncode, cmd, output=err.stdout.decode("utf-8"))
+        raise UpdateKeyRunTimeError(
+            UpdateKeyErrorCodes.URL_ERROR,
+            ["update_makemkv_key", str(settings_path)],
+        )
 
 
 def _makemkv_key_present():
@@ -950,13 +1015,7 @@ def _makemkv_key_present():
     can be safely ignored in favor of the last-known-good key, rather than
     treating it the same as a genuinely invalid/rejected key.
     """
-    settings_file = "/home/arm/.MakeMKV/settings.conf"
-    try:
-        with open(settings_file) as settings:
-            contents = settings.read()
-    except OSError:
-        return False
-    return re.search(r'app_Key\s*=\s*"[A-Z]-.+"', contents) is not None
+    return key_is_present(get_platform().makemkv_settings_path())
 
 
 def progress_log(job):
@@ -976,7 +1035,7 @@ def progress_log(job):
     """
     logfile = os.path.join(job.config.LOGPATH, "progress", f"{job.job_id:d}.log")
     logging.debug(f"logging progress to '{logfile}'")
-    return shlex.quote(logfile)
+    return logfile
 
 
 class TrackInfoProcessor:
@@ -1204,6 +1263,11 @@ class MakeMKVOutputChecker:
     def special_error_code(self):
         """These Errors are typically critical"""
         logging.critical(self.data.message)
+        if self.data.code in (
+            MessageID.EVALUATION_PERIOD_EXPIRED_APP_TOO_OLD,
+            MessageID.EVALUATION_PERIOD_EXPIRED_SHAREWARE,
+        ):
+            raise MakeMkvRuntimeError(self.data.code, ["makemkvcon"], output=self.data.message)
         return MakeMKVErrorMessage(*dataclasses.astuple(self.data), self.data.message)
 
     def log_only_code(self):
@@ -1212,13 +1276,58 @@ class MakeMKVOutputChecker:
         return self.data
 
 
-def run(options, select):
+_SAFE_STAGE_RE = re.compile(r"[^A-Za-z0-9 _.:/()-]+")
+
+
+def _sanitize_stage_name(raw_stage: Optional[str], fallback: str) -> str:
+    """Strip unsafe characters from MakeMKV PRGC stage strings before storing/rendering."""
+    if not raw_stage:
+        return fallback
+    cleaned = _SAFE_STAGE_RE.sub("", str(raw_stage)).strip()[:120]
+    return cleaned or fallback
+
+
+def _report_makemkv_progress(msg_type, data, progress_reporter, current_stage, current_track, start_ts):
+    """Forward MakeMKV PRGC/PRGV messages to ``JobProgressReporter``."""
+    if progress_reporter is None:
+        return current_stage
+    if msg_type == OutputType.PRGC:
+        return _sanitize_stage_name(getattr(data, "name", None), current_stage)
+    if msg_type == OutputType.PRGV and getattr(data, "maximum", 0) > 0:
+        raw_val = data.total if getattr(data, "total", 0) > 0 else data.current
+        percent = (raw_val / data.maximum) * 100.0
+        eta = None
+        if percent > 0:
+            elapsed = max(0.0, time() - start_ts)
+            remaining = max(0, int((elapsed * (100.0 - percent)) / percent))
+            hours, rem = divmod(remaining, 3600)
+            mins, secs = divmod(rem, 60)
+            eta = f"{hours:02d}h{mins:02d}m{secs:02d}s"
+        progress_reporter.update(stage=current_stage, percent=percent, eta=eta, current_track=current_track)
+    return current_stage
+
+
+def _terminate_proc(proc: subprocess.Popen) -> None:
+    """Terminate a still-running MakeMKV process cleanly, escalating to kill."""
+    if proc.poll() is not None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
+def run(options, select, progress_reporter=None, stage="ripping", current_track=None):
     """
     Run makemkv with input cli options and yield selected messages
 
     Parameters:
         options (list): makemkvcon cli options
         select (OutputType): output Message Type(s)
+        progress_reporter (JobProgressReporter | None): optional progress reporter
+        stage (str): stage name for progress updates
+        current_track (str | None): track label for progress updates
     Yields:
         dataclasses of selected type
     Raises:
@@ -1228,8 +1337,11 @@ def run(options, select):
         raise TypeError(options)
     if not isinstance(select, OutputType):
         raise TypeError(select)
-    # Check makemkvcon path, resolves baremetal unique install issues
-    makemkvcon_path = shutil.which("makemkvcon")
+    # Check makemkvcon path, resolves baremetal and macOS MakeMKV.app install issues
+    binary = get_platform().resolve_makemkv_binary()
+    if binary is None:
+        raise FileNotFoundError("makemkvcon binary not found")
+    makemkvcon_path = str(binary)
     # robot process of makemkvcon with
     cmd = [
         makemkvcon_path,
@@ -1238,29 +1350,40 @@ def run(options, select):
     ]
     cmd += list(options)
     buffer = []
+    current_stage = stage
+    start_ts = time()
     logging.debug(f"command: '{' '.join(cmd)}'")
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as proc:
         logging.debug(f"PID {proc.pid}: command: '{' '.join(cmd)}'")
-        for line in proc.stdout:
-            line = line.rstrip(os.linesep)
-            logging.debug(line)  # Maybe write the raw output to a separate log
-            if proc.returncode:
-                buffer.append(line)
-                continue
-            try:
-                msg_type, data = parse_line(line)
-            except MakeMkvParserError as err:
-                logging.warning(err)
-                buffer.append(line)
-                continue
-            logging.debug(data)
-            if msg_type in select:
-                yield data
+        try:
+            for line in proc.stdout:
+                line = line.rstrip(os.linesep)
+                logging.debug(line)  # Maybe write the raw output to a separate log
+                if proc.returncode:
+                    buffer.append(line)
+                    continue
+                try:
+                    msg_type, data = parse_line(line)
+                except MakeMkvParserError as err:
+                    logging.warning(err)
+                    buffer.append(line)
+                    continue
+                logging.debug(data)
+                current_stage = _report_makemkv_progress(
+                    msg_type, data, progress_reporter, current_stage, current_track, start_ts
+                )
+                if msg_type in select:
+                    yield data
+        except BaseException:
+            _terminate_proc(proc)
+            raise
     if proc.returncode:
         raise MakeMkvRuntimeError(proc.returncode, cmd, output=os.linesep.join(buffer))
     if buffer and proc.returncode:
         logging.warning(f"Cannot parse {len(buffer)} lines: {os.linesep.join(buffer)}")
         raise MakeMkvRuntimeError(proc.returncode, cmd, output=os.linesep.join(buffer))
+    if progress_reporter is not None:
+        progress_reporter.update(stage=current_stage, percent=100.0, current_track=current_track, force=True)
     logging.info("MakeMKV exits gracefully.")
 
 

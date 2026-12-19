@@ -9,6 +9,7 @@ import json
 import re
 import arm.config.config as cfg
 
+from arm.core.progress import JobProgressReporter
 from arm.ripper import utils
 from arm.ui import app, db  # noqa E402
 from arm.models.job import JobState
@@ -26,7 +27,8 @@ def ffmpeg_sleep_check(job):
     logging.debug("FFMPEG starting.")
     utils.database_updater({"status": JobState.TRANSCODE_WAITING.value}, job)
 
-    utils.sleep_check_process(cfg.arm_config["FFMPEG_CLI"], int(cfg.arm_config["MAX_CONCURRENT_TRANSCODES"]))
+    ffmpeg_proc = os.path.basename(cfg.arm_config["FFMPEG_CLI"]).lower()
+    utils.sleep_check_process(ffmpeg_proc, int(cfg.arm_config["MAX_CONCURRENT_TRANSCODES"]))
     logging.debug(f"Setting job status to '{JobState.TRANSCODE_ACTIVE.value}'")
     utils.database_updater({"status": JobState.TRANSCODE_ACTIVE.value}, job)
 
@@ -420,7 +422,9 @@ def ffmpeg_mkv(src_path, base_path, job):
     db.session.commit()
 
     # This will fail if the directory raw gets deleted
-    for files in os.listdir(src_path):
+    for files in sorted(os.listdir(src_path)):
+        if files.startswith(".") or not os.path.isfile(os.path.join(src_path, files)):
+            continue
         src_files_path = os.path.join(src_path, files)
         dest_file = os.path.splitext(files)[0]
         # MakeMKV always saves in mkv we need to update the db with the new filename
@@ -470,12 +474,25 @@ def ffmpeg_mkv(src_path, base_path, job):
     logging.debug(f"\n\r{job.pretty_table()}")
 
 
+def _terminate_ffmpeg(process: subprocess.Popen) -> None:
+    """Terminate a running ffmpeg process on interruption."""
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+
+
 def run_transcode_cmd(src_file, out_file, job, ff_pre_args="", ff_post_args=""):
     """
     Run the FFmpeg command and capture the progress for the progress bar in the ui
     """
     if not ff_pre_args or not ff_post_args:
         ff_pre_args, ff_post_args = correct_ffmpeg_settings(job)
+    ff_pre_args = ff_pre_args or ""
+    ff_post_args = ff_post_args or ""
 
     # Get the total duration of the source file using ffprobe for progress calculation (in microseconds)
     total_duration = 0
@@ -497,39 +514,49 @@ def run_transcode_cmd(src_file, out_file, job, ff_pre_args="", ff_post_args=""):
     logging.debug(f"FFMPEG command: {cmd}")
 
     # Execute the ffmpeg command and capture progress
+    track_name = os.path.basename(src_file)
+    reporter = JobProgressReporter(getattr(job, "job_id", None))
+    reporter.update(stage="transcoding", percent=0.0, current_track=track_name, force=True)
     process = subprocess.Popen(shlex.split(cmd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                universal_newlines=True, bufsize=1)
-
-    for line in process.stdout:  # type: ignore
-        if logging.getLogger().isEnabledFor(logging.DEBUG):
-            logging.debug(line.strip())
-            if total_duration > 0 and "out_time_us" in line:
-                parts = line.strip().split("=")
-                if len(parts) == 2 and parts[0] == "out_time_us":
-                    try:
-                        out_time_us = int(parts[1])
-                        percentage = (out_time_us / total_duration) * 100
-                        # Clamp percentage between 0 and 100
-                        percentage = max(0, min(100, percentage))
-                        logging.info(f"ARM: Transcoding progress: {percentage:.2f}%")
-                    except ValueError:
-                        pass
-        else:
-            if total_duration > 0 and "time=" in line:
-                time_search = re.search(r'time=(\d{2}):(\d{2}):(\d{2})\.(\d{2})', line)
-                if time_search:
-                    hours = int(time_search.group(1))
-                    minutes = int(time_search.group(2))
-                    seconds = int(time_search.group(3))
-                    milliseconds = int(time_search.group(4))
-                    out_time_us = (hours * 3600 + minutes * 60 + seconds) * 1000000 + milliseconds * 10000
-                    percentage = (out_time_us / total_duration) * 100
-                    percentage = max(0, min(100, percentage))
-                    logging.info(f"ARM: {line.strip()} - {percentage:.2f}%")
-            else:
+    try:
+        for line in process.stdout:  # type: ignore
+            if logging.getLogger().isEnabledFor(logging.DEBUG):
                 logging.debug(line.strip())
+                if total_duration > 0 and "out_time_us" in line:
+                    parts = line.strip().split("=")
+                    if len(parts) == 2 and parts[0] == "out_time_us":
+                        try:
+                            out_time_us = int(parts[1])
+                            percentage = (out_time_us / total_duration) * 100
+                            # Clamp percentage between 0 and 100
+                            percentage = max(0, min(100, percentage))
+                            logging.info(f"ARM: Transcoding progress: {percentage:.2f}%")
+                            reporter.update(stage="transcoding", percent=percentage, current_track=track_name)
+                        except ValueError:
+                            pass
+            else:
+                if total_duration > 0 and "time=" in line:
+                    time_search = re.search(r'time=(\d{2}):(\d{2}):(\d{2})\.(\d{2})', line)
+                    if time_search:
+                        hours = int(time_search.group(1))
+                        minutes = int(time_search.group(2))
+                        seconds = int(time_search.group(3))
+                        milliseconds = int(time_search.group(4))
+                        out_time_us = (hours * 3600 + minutes * 60 + seconds) * 1000000 + milliseconds * 10000
+                        percentage = (out_time_us / total_duration) * 100
+                        percentage = max(0, min(100, percentage))
+                        logging.info(f"ARM: {line.strip()} - {percentage:.2f}%")
+                        reporter.update(stage="transcoding", percent=percentage, current_track=track_name)
+                else:
+                    logging.debug(line.strip())
 
-    process.wait()
+        process.wait()
+    except BaseException:
+        _terminate_ffmpeg(process)
+        raise
 
     if process.returncode != 0:
         raise subprocess.CalledProcessError(process.returncode, cmd)
+
+    reporter.update(stage="transcoding", percent=100.0, current_track=track_name, force=True)

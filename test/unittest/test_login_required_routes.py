@@ -5,7 +5,12 @@ import pytest
 
 
 @pytest.fixture
-def ui(monkeypatch):
+def ui(monkeypatch, tmp_path):
+    cfg_file = tmp_path / "arm.yaml"
+    cfg_file.write_text(f"DBFILE: {tmp_path / 'arm.db'}\n")
+    monkeypatch.setenv("ARM_CONFIG_FILE", str(cfg_file))
+    import arm.ui
+    monkeypatch.setattr(arm.ui, "_app", None)
     from arm.ui import app, db, utils as ui_utils
     import arm.ui.routes  # noqa: F401 -- register the blueprints as runui does
 

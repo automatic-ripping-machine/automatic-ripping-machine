@@ -7,6 +7,7 @@ import types
 
 import pytest
 
+import arm.db as arm_db
 from arm.ripper import main as ripper_main
 from arm.ripper import arm_ripper, identify, music_brainz, utils
 
@@ -19,7 +20,7 @@ def run_main(monkeypatch):
                          (ripper_main, "log_arm_params"), (ripper_main, "check_fstab")):
         monkeypatch.setattr(module, name, lambda *a, **k: None)
     monkeypatch.setattr(utils, "job_dupe_check", lambda job: False)
-    monkeypatch.setattr(ripper_main.db.session, "commit", lambda: None)
+    monkeypatch.setattr(arm_db.get_session(), "commit", lambda: None)
 
     def run(disctype, **rippers):
         for name, ripper in rippers.items():

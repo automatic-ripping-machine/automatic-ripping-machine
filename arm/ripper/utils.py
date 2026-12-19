@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Collection of utility functions"""
+from __future__ import annotations
+
 import datetime
 import os
 import logging
+import re
+import shlex
 import subprocess
+import sys
 import shutil
 import time
 import random
-import re
 from logging import Logger
 from pathlib import Path, PurePath
 from math import ceil
@@ -18,9 +22,11 @@ import requests
 import apprise
 import psutil
 
-from netifaces import interfaces, ifaddresses, AF_INET
-
 import arm.config.config as cfg
+from arm.core.progress import JobProgressReporter
+from arm.core.utils import clean_for_filename, ensure_within_dir, get_local_ip, safe_path_component  # noqa: F401
+from arm.os_platform import get_platform
+from arm.os_platform.macos import normalize_device_path
 from arm.ripper.ProcessHandler import arm_subprocess
 from arm.ui import db  # needs to be imported before models
 from arm.models.job import Job, JobState
@@ -152,6 +158,7 @@ def sleep_check_process(process_str, max_processes, sleep=(20, 120, 10)):
         sleep = (sleep, sleep + 1, 1)
     if not isinstance(sleep, tuple):
         raise TypeError(sleep)
+    target_name = os.path.basename(process_str).lower()
     loop_count = max_processes + 1
     logging.info(f"Starting sleep check of {process_str}")
     while loop_count >= max_processes:
@@ -159,7 +166,7 @@ def sleep_check_process(process_str, max_processes, sleep=(20, 120, 10)):
         # name upfront.
         loop_count = sum(
             1 for proc in psutil.process_iter(['name'])
-            if proc.info.get('name') == process_str
+            if (proc.info.get('name') or '').lower() == target_name
         )
         if max_processes > loop_count:
             break
@@ -376,12 +383,12 @@ def scan_emby():
         logging.info("Sending Emby library scan request")
         url = f"http://{cfg.arm_config['EMBY_SERVER']}:{cfg.arm_config['EMBY_PORT']}/Library/Refresh?api_key={cfg.arm_config['EMBY_API_KEY']}"  # noqa: E501
         try:
-            req = requests.post(url)
+            req = requests.post(url, timeout=30)
             if req.status_code > 299:
                 req.raise_for_status()
             logging.info("Emby Library Scan request successful")
-        except requests.exceptions.HTTPError:
-            logging.error(f"Emby Library Scan request failed with status code: {req.status_code}")
+        except requests.RequestException as err:
+            logging.error(f"Emby Library Scan request failed: {err}")
     else:
         logging.info("EMBY_REFRESH config parameter is false.  Skipping emby scan.")
 
@@ -462,17 +469,32 @@ def find_largest_file(files, mkv_out_path):
     return largest_file_name
 
 
+def _resolve_audio_ripper(platform_name: str, configured: str) -> str:
+    """Resolve audio ripper backend without importing optional native dependencies."""
+    choice = (configured or "auto").strip().lower()
+    if choice == "native":
+        return "native"
+    if choice in ("", "auto") and (platform_name or "").lower().startswith("darwin"):
+        return "native"
+    return "abcde"
+
+
 def rip_music(job, logfile):
     """
-    Rip music CD using abcde config\n
+    Rip music CD using configured backend (native on macOS by default, abcde on Linux).
     :param job: job object
-    :param logfile: location of logfile\n
+    :param logfile: location of logfile
     :return: Bool on success or fail
     """
-
-    abcfile = cfg.arm_config["ABCDE_CONFIG_FILE"]
     if job.disctype == "music":
         logging.info("Disc identified as music")
+        backend = _resolve_audio_ripper(sys.platform, cfg.arm_config.get("AUDIO_RIPPER", "auto"))
+        if backend == "native":
+            from arm.ripper import audio_native
+
+            return audio_native.rip_audio_native(job, logfile)
+
+        abcfile = cfg.arm_config["ABCDE_CONFIG_FILE"]
         # If user has set a cfg.arm_config file with ARM use it
         if os.path.isfile(abcfile):
             cmd = f'abcde -d "{job.devpath}" -c {abcfile} >> "{os.path.join(job.config.LOGPATH, logfile)}" 2>&1'
@@ -498,41 +520,133 @@ def rip_music(job, logfile):
     return False
 
 
+_BSD_DD_SUFFIX_RE = re.compile(r"^([ib]?bs|count|skip|seek)=(\d+)([KMG])$")
+
+
+def build_data_dd_command(
+    devpath: str,
+    out_path: str,
+    extra_params: str = "",
+    is_macos: bool = False,
+) -> list[str]:
+    """Build the ``dd`` command argv list for ripping a data disc."""
+    params = shlex.split(extra_params or "")
+    if is_macos:
+        filtered: list[str] = []
+        for param in params:
+            if param == "status=progress":
+                logging.warning("Ignoring GNU dd flag 'status=progress' on macOS")
+                continue
+            m = _BSD_DD_SUFFIX_RE.match(param)
+            if m:
+                param = f"{m.group(1)}={m.group(2)}{m.group(3).lower()}"
+            filtered.append(param)
+        if not any(param.startswith("bs=") for param in filtered):
+            filtered.append("bs=2048")
+        params = filtered
+    return ["dd", f"if={devpath}", f"of={out_path}", *params]
+
+
+def _get_data_rip_method(job) -> str:
+    """Resolve the configured data disc rip method ('dd' or 'hdiutil')."""
+    method = (
+        getattr(getattr(job, "config", None), "DATA_RIP_METHOD", None)
+        or cfg.arm_config.get("DATA_RIP_METHOD")
+        or "dd"
+    )
+    return str(method).strip().lower()
+
+
+def _prepare_macos_data_rip(job, incomplete_filename: str, rip_method: str) -> list[str] | None:
+    """Prepare the macOS data rip command via dd or hdiutil, or fail the job if mount fails."""
+    if rip_method == "hdiutil":
+        mountpoint = get_platform().ensure_mounted(job.devpath)
+        if mountpoint is None:
+            err = f"Could not mount data disc {job.devpath} for hdiutil rip"
+            logging.error(err)
+            database_updater({"status": JobState.FAILURE.value, "errors": err}, job)
+            return None
+        return ["hdiutil", "makehybrid", "-iso", "-joliet", "-udf", "-o", incomplete_filename, str(mountpoint)]
+
+    if rip_method == "dd":
+        get_platform().unmount_for_raw_access(job.devpath)
+        _, raw_dev = normalize_device_path(job.devpath)
+        return build_data_dd_command(
+            raw_dev,
+            incomplete_filename,
+            cfg.arm_config.get("DATA_RIP_PARAMETERS", ""),
+            is_macos=True,
+        )
+
+    raise ValueError(f"Unsupported DATA_RIP_METHOD: {rip_method!r}")
+
+
+def _cleanup_raw_path(raw_path: str) -> None:
+    """Remove temporary raw directory, logging any OS error."""
+    try:
+        logging.info(f"Trying to remove raw_path: '{raw_path}'")
+        shutil.rmtree(raw_path)
+    except OSError as error:
+        logging.error(f"Error: {error.filename} - {error.strerror}.")
+
+
 def rip_data(job):
     """
-    Rip data disc using dd on the command line\n
+    Rip data disc using dd (or hdiutil on macOS) on the command line\n
     :param job: Current job
     :return: True/False for success/fail
     """
     success = False
+    is_macos = sys.platform == "darwin"
+    rip_method = _get_data_rip_method(job) if is_macos else "dd"
+    if is_macos and rip_method not in ("dd", "hdiutil"):
+        raise ValueError(f"Unsupported DATA_RIP_METHOD: {rip_method!r}")
+
     if job.label == "" or job.label is None:
         job.label = "data-disc"
+    safe_label = safe_path_component(str(job.label), fallback="data-disc")
     # get filesystem in order
-    raw_path = os.path.join(job.config.RAW_PATH, str(job.label))
-    final_path = os.path.join(job.config.COMPLETED_PATH, convert_job_type(job.video_type))
-    final_file_name = str(job.label)
+    raw_path = ensure_within_dir(job.config.RAW_PATH, os.path.join(job.config.RAW_PATH, safe_label))
+    completed_base = os.path.join(job.config.COMPLETED_PATH, convert_job_type(job.video_type))
+    final_file_name = safe_label
 
     if (make_dir(raw_path)) is False:
         random_time = str(round(time.time() * 100))
-        raw_path = os.path.join(job.config.RAW_PATH, str(job.label) + "_" + random_time)
-        final_file_name = f"{job.label}_{random_time}"
+        raw_path = ensure_within_dir(
+            job.config.RAW_PATH, os.path.join(job.config.RAW_PATH, f"{safe_label}_{random_time}")
+        )
+        final_file_name = f"{safe_label}_{random_time}"
         make_dir(raw_path, False)
 
-    final_path = os.path.join(final_path, final_file_name)
-    full_final_file = os.path.join(final_path, f"{str(job.label)}.iso")
+    final_path = ensure_within_dir(job.config.COMPLETED_PATH, os.path.join(completed_base, final_file_name))
+    full_final_file = ensure_within_dir(final_path, os.path.join(final_path, f"{safe_label}.iso"))
     if os.path.isfile(full_final_file):
         # A disc with the same label was ripped before - use a new folder rather than skip the move
-        final_path = f"{final_path}_{round(time.time() * 100)}"
-        full_final_file = os.path.join(final_path, f"{str(job.label)}.iso")
-    incomplete_filename = os.path.join(raw_path, str(job.label) + ".part")
+        final_path = ensure_within_dir(job.config.COMPLETED_PATH, f"{final_path}_{round(time.time() * 100)}")
+        full_final_file = ensure_within_dir(final_path, os.path.join(final_path, f"{safe_label}.iso"))
+    ext = ".iso" if (is_macos and rip_method == "hdiutil") else ".part"
+    incomplete_filename = ensure_within_dir(raw_path, os.path.join(raw_path, f"{safe_label}{ext}"))
     make_dir(final_path)
     logging.info(f"Ripping data disc to: {incomplete_filename}")
-    # Added from pull 366
-    cmd = f'dd if="{job.devpath}" of="{incomplete_filename}" {cfg.arm_config["DATA_RIP_PARAMETERS"]} 2>> ' \
-          f'{os.path.join(job.config.LOGPATH, job.logfile)}'
-    logging.debug(f"Sending command: {cmd}")
+    reporter = JobProgressReporter(getattr(job, "job_id", None))
+    reporter.update(stage="ripping", percent=0.0, current_track=str(job.label), force=True)
     try:
-        subprocess.check_output(cmd, shell=True).decode("utf-8")
+        if is_macos:
+            cmd = _prepare_macos_data_rip(job, incomplete_filename, rip_method)
+            if cmd is None:
+                _cleanup_raw_path(raw_path)
+                return False
+            logging.debug(f"Sending command: {cmd}")
+            log_file = os.path.join(job.config.LOGPATH, job.logfile)
+            with open(log_file, "ab") as log_fh:
+                subprocess.check_output(cmd, stderr=log_fh)
+        else:
+            # Added from pull 366
+            cmd = f'dd if="{job.devpath}" of="{incomplete_filename}" {cfg.arm_config["DATA_RIP_PARAMETERS"]} 2>> ' \
+                  f'{os.path.join(job.config.LOGPATH, job.logfile)}'
+            logging.debug(f"Sending command: {cmd}")
+            subprocess.check_output(cmd, shell=True).decode("utf-8")
+
         logging.info(f"Moving data-disc from '{incomplete_filename}' to '{full_final_file}'")
         if not move_files_main(incomplete_filename, full_final_file, final_path):
             # Don't remove raw_path below, the image there is the only copy
@@ -541,18 +655,19 @@ def rip_data(job):
             database_updater({"status": JobState.FAILURE.value, "errors": err}, job)
             return False
         logging.info("Data rip call successful")
+        reporter.update(stage="ripping", percent=100.0, current_track=str(job.label), force=True)
         success = True
-    except subprocess.CalledProcessError as dd_error:
-        err = f"Data rip failed with code: {dd_error.returncode}({dd_error.output})"
+    except (subprocess.CalledProcessError, OSError, ValueError) as dd_error:
+        if isinstance(dd_error, subprocess.CalledProcessError):
+            err = f"Data rip failed with code: {dd_error.returncode}({dd_error.output})"
+        else:
+            err = f"Data rip failed: {dd_error}"
         logging.error(err)
-        os.unlink(incomplete_filename)
+        if os.path.exists(incomplete_filename):
+            os.unlink(incomplete_filename)
         args = {"status": JobState.FAILURE.value, "errors": err}
         database_updater(args, job)
-    try:
-        logging.info(f"Trying to remove raw_path: '{raw_path}'")
-        shutil.rmtree(raw_path)
-    except OSError as error:
-        logging.error(f"Error: {error.filename} - {error.strerror}.")
+    _cleanup_raw_path(raw_path)
     return success
 
 
@@ -690,7 +805,7 @@ def database_updater(args, job, wait_time=90):
     # Loop through our args and try to set any of our job variables
     for (key, value) in args.items():
         setattr(job, key, value)
-        logging.debug(f"ID:{job.job_id} {key}={value}:{type(value)}")
+        logging.debug("ID:%s updating field %s (%s)", job.job_id, key, type(value).__name__)
 
     for i in range(wait_time):  # give up after the users wait period in seconds
         try:
@@ -741,14 +856,14 @@ def clean_old_jobs():
     active_jobs = db.session.query(Job).filter(Job.status.notin_(['fail', 'success'])).all()
     # Clean up abandoned jobs
     for job in active_jobs:
-        if psutil.pid_exists(job.pid):
-            job_process = psutil.Process(job.pid)
-            if job.pid_hash == hash(job_process):
-                logging.info(f"Job #{job.job_id} with PID {job.pid} is currently running.")
+        if job.is_process_alive():
+            logging.info(f"Job #{job.job_id} with PID {job.pid} is currently running.")
         else:
             logging.info(f"Job #{job.job_id} with PID {job.pid} has been abandoned."
                          f"Updating job status to fail.")
             job.status = JobState.FAILURE.value
+            if job.drive is not None:
+                job.drive.release_current_job()
             db.session.commit()
             database_updater({'status': JobState.FAILURE.value}, job)
 
@@ -763,30 +878,7 @@ def check_ip():
     """
     if cfg.arm_config['WEBSERVER_IP'] != 'x.x.x.x':
         return cfg.arm_config['WEBSERVER_IP']
-    # autodetect host IP address
-    ip_list = []
-    for interface in interfaces():
-        inet_links = ifaddresses(interface).get(AF_INET, [])
-        for link in inet_links:
-            ip_address = link['addr']
-            if ip_address != '127.0.0.1' and not ip_address.startswith('172'):
-                ip_list.append(ip_address)
-    if len(ip_list) > 0:
-        return ip_list[0]
-    return '127.0.0.1'
-
-
-def clean_for_filename(string):
-    """ Cleans up string for use in filename """
-    string = re.sub('\\[(.*?)]', '', string)
-    string = re.sub('\\s+', '-', string)
-    string = string.replace(' : ', ' - ')
-    string = string.replace(':', '-')
-    string = string.replace('&', 'and')
-    string = string.replace("\\", " - ")
-    string = string.replace(" ", " - ")
-    string = string.strip()
-    return re.sub('[^\\w.() -]', '', string)
+    return get_local_ip()
 
 
 def duplicate_run_check(dev_path):
@@ -829,14 +921,21 @@ def save_disc_poster(final_directory, job):
     :return: None
     """
     if job.disctype == "dvd" and cfg.arm_config["RIP_POSTER"]:
-        os.system(f"mount {job.devpath}")
-        if os.path.isfile(job.mountpoint + "/JACKET_P/J00___5L.MP2"):
-            logging.info("Converting NTSC Poster Image")
-            os.system(f'ffmpeg -i "{job.mountpoint}/JACKET_P/J00___5L.MP2" "{final_directory}/poster.png"')
-        elif os.path.isfile(job.mountpoint + "/JACKET_P/J00___6L.MP2"):
-            logging.info("Converting PAL Poster Image")
-            os.system(f'ffmpeg -i "{job.mountpoint}/JACKET_P/J00___6L.MP2" "{final_directory}/poster.png"')
-        os.system(f"umount {job.devpath}")
+        plat = get_platform()
+        mountpoint = plat.ensure_mounted(job.devpath) or (Path(job.mountpoint) if job.mountpoint else None)
+        if mountpoint is None:
+            return
+        ntsc_poster = mountpoint / "JACKET_P" / "J00___5L.MP2"
+        pal_poster = mountpoint / "JACKET_P" / "J00___6L.MP2"
+        ffmpeg_bin = cfg.arm_config.get("FFMPEG_CLI") or "ffmpeg"
+        poster_src = ntsc_poster if ntsc_poster.is_file() else (pal_poster if pal_poster.is_file() else None)
+        if poster_src is not None:
+            logging.info("Converting DVD Poster Image (%s)", poster_src.name)
+            subprocess.run(
+                [ffmpeg_bin, "-y", "-i", str(poster_src), os.path.join(final_directory, "poster.png")],
+                check=False,
+            )
+        plat.unmount_for_raw_access(job.devpath)
 
 
 def check_for_dupe_folder(have_dupes, hb_out_path, job):
@@ -876,8 +975,8 @@ def job_dupe_check(job):
     :return: True/False, dict/None
     """
     logging.debug(f"Trying to find jobs with matching Label={job.label}")
-    if job.label is None:
-        logging.info("Disc title 'None' not searched in database")
+    if not (job.label or "").strip():
+        logging.info("Disc title 'None' or empty not searched in database")
         return False
     else:
         previous_rips = Job.query.filter_by(label=job.label, status=JobState.SUCCESS.value)
@@ -954,6 +1053,9 @@ def get_drive_mode(devpath: str) -> str:
         str: The drive mode associated with the specified device path if found;
              otherwise, returns 'auto'.
     """
+    env_mode = os.environ.get("ARM_DRIVE_MODE", "").strip().lower()
+    if env_mode in ("auto", "manual"):
+        return env_mode
     drive = SystemDrives.query.filter_by(mount=devpath).first()
     if drive:
         mode = drive.drive_mode

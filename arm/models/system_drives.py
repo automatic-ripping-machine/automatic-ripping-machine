@@ -1,15 +1,15 @@
 """Database Model for Drive Information on the System
 """
 
-import enum
-import fcntl
-import logging
-import os
-import re
-from subprocess import CalledProcessError
+from __future__ import annotations
 
-from arm.ripper.ProcessHandler import arm_subprocess
-from arm.ui import db
+import enum
+import logging
+
+from sqlalchemy import Boolean, Column, ForeignKey, Integer, SmallInteger, String, Unicode
+from sqlalchemy.orm import backref, relationship
+
+from arm.db import Base
 
 
 class CDS(enum.Enum):
@@ -32,97 +32,55 @@ class CDS(enum.Enum):
 
 
 def _tray_status(devpath, logger=logging):
-    """
-    Get the Status of the CDROM Drive.
-
-    Note: This should be considered as internal function to the
-          SystemDrives class and should not be called directly.
-
-    Parameters
-    ----------
-    devpath: str
-        path to cdrom
-
-    Returns
-    -------
-    int or None
-        Returns `None` if a (known) error occured and `int` on
-        success.  The values are defined in the linux kernel and
-        referenced here:
-
-        - `CDS_NO_INFO`
-        - `CDS_NO_DISC`
-        - `CDS_TRAY_OPEN`
-        - `CDS_DRIVE_NOT_READY`
-        - `CDS_DISC_OK`
-
-        ioctl defines may (not very likely) change. See
-        [linux/cdrom.h](https://github.com/torvalds/linux/blob/master/include/uapi/linux/cdrom.h)
-        for specifics.
-    """
+    """Query optical drive tray status via the active platform backend."""
+    del logger
     try:
-        disk_check = os.open(devpath, os.O_RDONLY | os.O_NONBLOCK)
-    except FileNotFoundError as err:
-        logger.critical(f"Possibly Stale Mount Points detected: '{err}'")
-        return None  # should be cleared in `ui.settings.DriveUtils.drives_update`
-    except TypeError as err:
-        logger.critical(f"Possible Database Inconsistency for {devpath}: '{err}'")
-        return None  # inconsistency in SystemDrives.mount
-    except OSError as err:
-        # Sometimes ARM will log errors opening hard drives. this check should stop it
-        if re.search(r'hd[a-j]|sd[a-j]|loop\d|nvme\d', devpath):
-            logger.critical(f"The device '{devpath}' is not an optical drive")
-            return None  # inconsistency in SystemDrives.mount
-        # We queried a mount path that is not present any more.
-        if 'No such device or address' in str(err):
-            logger.critical(f"Drive Mount Path does not exist: '{err}'")
-            return None  # drive mount path missing. Should get cleared by `ui.settings.DriveUtils.drives_update`
-        raise err
-    try:
-        return fcntl.ioctl(disk_check, 0x5326, 0)
-    except OSError as err:
-        logger.warning(f"Failed to check status for '{devpath}': {err}")
+        from arm.os_platform import get_platform
+
+        return get_platform().get_tray_status(devpath).value
+    except (ModuleNotFoundError, NotImplementedError, OSError):
         return None
-    finally:
-        os.close(disk_check)
 
 
-class SystemDrives(db.Model):  # pylint: disable=too-many-instance-attributes
+class SystemDrives(Base):  # pylint: disable=too-many-instance-attributes
     """
     Class to hold the system cd/dvd/Blu-ray drive information
     """
-    drive_id = db.Column(db.Integer, index=True, primary_key=True)
+
+    __tablename__ = "system_drives"
+
+    drive_id = Column(Integer, index=True, primary_key=True)
 
     # static information:
-    serial_id = db.Column(db.String(100))  # maker+serial (static identification)
-    maker = db.Column(db.String(25))
-    model = db.Column(db.String(50))
-    serial = db.Column(db.String(25))
-    connection = db.Column(db.String(5))
-    read_cd = db.Column(db.Boolean)
-    read_dvd = db.Column(db.Boolean)
-    read_bd = db.Column(db.Boolean)
+    serial_id = Column(String(100))  # maker+serial (static identification)
+    maker = Column(String(25))
+    model = Column(String(50))
+    serial = Column(String(25))
+    connection = Column(String(32))
+    read_cd = Column(Boolean)
+    read_dvd = Column(Boolean)
+    read_bd = Column(Boolean)
 
     # dynamic information (subject to change):
-    mount = db.Column(db.String(100))  # mount point (may change on startup)
-    firmware = db.Column(db.String(10))
-    location = db.Column(db.String(255))
-    stale = db.Column(db.Boolean)  # indicate that this drive was not found.
-    mdisc = db.Column(db.SmallInteger)
+    mount = Column(String(100))  # mount point (may change on startup)
+    firmware = Column(String(10))
+    location = Column(String(255))
+    stale = Column(Boolean)  # indicate that this drive was not found.
+    mdisc = Column(SmallInteger)
     _tray = None  # Numeric Tray Status
 
     # cross references:
-    job_id_current = db.Column(db.Integer, db.ForeignKey("job.job_id"))
-    job_id_previous = db.Column(db.Integer, db.ForeignKey("job.job_id"))
-    drive_mode = db.Column(db.String(100))
+    job_id_current = Column(Integer, ForeignKey("job.job_id"))
+    job_id_previous = Column(Integer, ForeignKey("job.job_id"))
+    drive_mode = Column(String(100))
     # relationship - join current and previous jobs to the jobs table
-    job_current = db.relationship("Job", foreign_keys=[job_id_current],
-                                  backref=db.backref("drive", uselist=False))
-    job_previous = db.relationship("Job", foreign_keys=[job_id_previous])  # No backref, one-way only
+    job_current = relationship("Job", foreign_keys=[job_id_current],
+                               backref=backref("drive", uselist=False))
+    job_previous = relationship("Job", foreign_keys=[job_id_previous])  # No backref, one-way only
 
     # user input:
-    name = db.Column(db.String(100))
-    description = db.Column(db.Unicode(200))
+    name = Column(String(100))
+    description = Column(Unicode(200))
 
     def __init__(self):
         # mark drive info as outdated
@@ -205,13 +163,10 @@ class SystemDrives(db.Model):  # pylint: disable=too-many-instance-attributes
         return self.tray == CDS.DISC_OK
 
     def eject(self, method="eject"):
-        """Open or close the drive
-
-        Uses [eject](https://man7.org/linux/man-pages/man1/eject.1.html)
+        """Open or close the drive via the active platform backend.
 
         Parameters
         ----------
-        logger: logging.Logger
         method: str: eject (default), close, toggle
 
         Returns
@@ -220,19 +175,16 @@ class SystemDrives(db.Model):  # pylint: disable=too-many-instance-attributes
             Returns `None` if no (known) error occurred and `str` with the error
             message otherwise.
         """
-        methods = {
-            "eject": [],
-            "close": ["--trayclose"],
-            "toggle": ["--traytoggle"],
-        }
-        options = ["--cdrom", "--scsi"]  # exclude floppy and tape drives
-        cmd = ["eject", "--verbose"] + options + methods[method] + [self.mount]
+        from arm.os_platform import get_platform
+
         try:
-            arm_subprocess(cmd, check=True)
-        except CalledProcessError as err:
-            return err.stderr
+            if not get_platform().eject(self.mount, mode=method):
+                return f"Failed to {method} drive '{self.mount}'"
+        except (ValueError, OSError) as err:
+            return f"Failed to {method} drive '{self.mount}': {err}"
         finally:
             self.release_current_job()
+        return None
 
     def debug(self, logger=logging):
         """

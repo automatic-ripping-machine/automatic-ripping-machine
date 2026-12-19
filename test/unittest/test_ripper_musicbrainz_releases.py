@@ -2,13 +2,11 @@
 MusicBrainz lists one release per pressing of a CD. ARM must use the first CD
 release only, and tolerate recordings without a length.
 """
-import sys
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-sys.path.insert(0, '/opt/arm')
-from arm.ripper import music_brainz  # noqa: E402
+from arm.ripper import music_brainz
 
 
 def release(title, release_id):

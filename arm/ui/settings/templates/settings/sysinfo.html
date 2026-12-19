@@ -77,7 +77,7 @@
                     </div>
                     <ul class="list-group list-group-flush">
                         <li class="list-group-item">
-                            {% if server.storage_transcode_free != 0 %}
+                            {% if serverutil.storage_transcode_free != 0 %}
                                 <h6 class="progress-label" style="float: left;margin-right: 1em;">Transcode: </h6>
                                 <div class="progress">
                                     <div class="progress-bar{{ ' bg-danger' if serverutil.storage_transcode_percent > 80 }}"
@@ -88,7 +88,7 @@
                                          aria-valuemax="100">{{ serverutil.storage_transcode_percent }}%
                                     </div>
                                 </div>
-                                <br> Free Space: {{ serverutil.storage_transcode_free }} GB
+                                <br> Free Space: {% if serverutil.storage_transcode_free >= 1000 %}{{ "%.2f"|format(serverutil.storage_transcode_free / 1000) }} TB{% else %}{{ serverutil.storage_transcode_free }} GB{% endif %}
                             {% else %}
                                 Transcode: Unable to get data on path
                             {% endif %}
@@ -106,7 +106,7 @@
                                          aria-valuemax="100">{{ serverutil.storage_completed_percent }}%
                                     </div>
                                 </div>
-                                <br> Free Space: {{ serverutil.storage_completed_free }} GB
+                                <br> Free Space: {% if serverutil.storage_completed_free >= 1000 %}{{ "%.2f"|format(serverutil.storage_completed_free / 1000) }} TB{% else %}{{ serverutil.storage_completed_free }} GB{% endif %}
                             {% else %}
                                 Completed: Unable to get data on path
                             {% endif %}
@@ -133,7 +133,7 @@
                             <img src="{{ url_for('static', filename='img/fail.png') }}"
                                  alt="update image" width="20px" height="20px">
                             <a href="https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki/"
-                               target=”_blank”>
+                               target="_blank">
                                 <img title="Get Help from the wiki!"
                                      src="{{ url_for('static', filename='img/info.png') }}" width="20px"
                                      height="20px" alt="Get Help from the wiki!"></a>
@@ -148,7 +148,7 @@
                             <img src="{{ url_for('static', filename='img/fail.png') }}"
                                  alt="update image" width="20px" height="20px">
                             <a href="https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki/"
-                               target=”_blank”>
+                               target="_blank">
                                 <img title="Get Help from the wiki!"
                                      src="{{ url_for('static', filename='img/info.png') }}" width="20px"
                                      height="20px" alt="Get Help from the wiki!"></a>
@@ -163,7 +163,22 @@
                             <img src="{{ url_for('static', filename='img/fail.png') }}"
                                  alt="update image" width="20px" height="20px">
                             <a href="https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki/"
-                               target=”_blank”>
+                               target="_blank">
+                                <img title="Get Help from the wiki!"
+                                     src="{{ url_for('static', filename='img/info.png') }}" width="20px"
+                                     height="20px" alt="Get Help from the wiki!"></a>
+                        {% endif %}
+                        </li>
+                        <!-- Apple VideoToolbox -->
+                        <li class="list-group-item text-center">
+                            Apple VideoToolbox: {% if stats['hw_support'].get('videotoolbox') %}
+                            <img src="{{ url_for('static', filename='img/success.png') }}"
+                                 alt="Apple VideoToolbox supported" width="20px" height="20px">
+                        {% else %}
+                            <img src="{{ url_for('static', filename='img/fail.png') }}"
+                                 alt="Apple VideoToolbox unavailable" width="20px" height="20px">
+                            <a href="https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki/"
+                               target="_blank">
                                 <img title="Get Help from the wiki!"
                                      src="{{ url_for('static', filename='img/info.png') }}" width="20px"
                                      height="20px" alt="Get Help from the wiki!"></a>

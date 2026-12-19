@@ -7,13 +7,12 @@ Covers
 - logout [GET]
 - update_password [GET, POST]
 """
-from sqlite3 import OperationalError
+from sqlalchemy.exc import SQLAlchemyError
 import bcrypt
-from flask import redirect, render_template, request, Blueprint, flash, app, session
-from flask_login import LoginManager, login_required, \
-    current_user, login_user, logout_user  # noqa: F401
+from flask import redirect, render_template, request, Blueprint, flash, session
+from flask_login import login_required, current_user, login_user, logout_user  # noqa: F401
 
-from arm.ui import app, db, constants   # noqa: F811
+from arm.ui import app, db, constants, login_manager  # noqa: F811
 from arm.models.user import User
 from arm.ui.forms import SetupForm, DBUpdate, PasswordReset
 import arm.ui.utils as ui_utils
@@ -21,10 +20,6 @@ import arm.ui.utils as ui_utils
 route_auth = Blueprint('route_auth', __name__,
                        template_folder='templates',
                        static_folder='../static')
-
-# Define the Flask login manager
-login_manager = LoginManager()
-login_manager.init_app(app)
 
 
 @route_auth.route('/login', methods=['GET', 'POST'])
@@ -48,7 +43,7 @@ def login():
         # If we don't raise an exception but the usr table is empty
         if not user_list:
             app.logger.error("No admin found")
-    except OperationalError as e:
+    except SQLAlchemyError as e:
         # Handle no data found when querying the db
         flash(constants.NO_ADMIN_ACCOUNT, "danger")
         app.logger.error(constants.NO_ADMIN_ACCOUNT)
@@ -154,7 +149,7 @@ def load_user(user_id):
     """
     try:
         return User.query.get(int(user_id))
-    except OperationalError as e:
+    except SQLAlchemyError as e:
         app.logger.error("Error getting user")
         app.logger.error(f"ERROR: {e}")
         return None
