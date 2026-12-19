@@ -233,6 +233,16 @@ HB_PRESET_DVD: "HQ 720p30 Surround"
 # Execute "HandBrakeCLI -z" to see a list of all presets
 HB_PRESET_BD: "HQ 1080p30 Surround"
 
+# Handbrake preset profile for 4K/UHD Blurays (defaults to HB_PRESET_BD if empty)
+HB_PRESET_UHD: ""
+
+# Audio CD ripper backend ('abcde' on Linux, 'native' on macOS) and output format ('flac', 'mp3', 'alac', 'aac')
+AUDIO_RIPPER: "abcde"
+AUDIO_FORMAT: "flac"
+
+# Data/ISO rip method ('dd' or 'hdiutil' on macOS)
+DATA_RIP_METHOD: "dd"
+
 # Extension of the final video file
 DEST_EXT: mkv
 
@@ -368,3 +378,7 @@ JSON_URL: ""
 # File location of your apprise.yaml file
 # Leave blank to disable
 APPRISE: ""
+
+# Optional comma-separated list (or YAML list) of allowed CORS origins for the Web UI.
+# Leave blank to restrict CORS to localhost / 127.0.0.1 on WEBSERVER_PORT.
+CORS_ORIGINS: ""

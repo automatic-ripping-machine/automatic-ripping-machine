@@ -18,7 +18,9 @@ If you leave the feild empty, A.R.M. will use a Beta key instead.
 ## MakeMKV Settings
 
 ### `settings.conf`
-`makemkvcon` respects the `~/.MakeMKV/settings.conf` created by the MakeMKV GUI, which makes it possible to configure certain aspects of MakeMKV through the GUI on your Desktop.
+`makemkvcon` respects the `~/.MakeMKV/settings.conf` file on Linux (or `~/Library/MakeMKV/settings.conf` on macOS) created by the MakeMKV GUI, which makes it possible to configure certain aspects of MakeMKV through the GUI on your Desktop.
+
+On native macOS installations, ARM automatically detects `/Applications/MakeMKV.app/Contents/MacOS/makemkvcon` (falling back to `makemkvcon` on `PATH`) and reads `~/Library/MakeMKV/settings.conf`.
 
 > [!WARNING]
 > It is however ***not*** recommended to simply copy an existing `settings.conf` into A.R.M.'s `~/.MakeMKV` directory as the file contains some machine-specific settings that may or may not interfere with ripping via A.R.M.

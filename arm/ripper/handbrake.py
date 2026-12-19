@@ -1,37 +1,125 @@
 #!/usr/bin/env python3
 """Handbrake processing of dvd/blu-ray"""
 
+from __future__ import annotations
+
 import os
 import logging
 import subprocess
 import re
 import shlex
+import threading
+import time
+from pathlib import Path
 import arm.config.config as cfg
 
+from arm.core.progress import JobProgressReporter
 from arm.ripper import utils
 from arm.ui import app, db  # noqa E402
 from arm.models.job import JobState
 
 PROCESS_COMPLETE = "Handbrake processing complete"
+_HB_PROGRESS_RE = re.compile(r"Encoding: task \d+ of \d+, (\d{1,3}\.\d{2}) %.*?ETA ([\dhms]+)")
 
 
-def run_handbrake_command(cmd, track=None, track_number=None):
+def _tail_handbrake_progress(logfile, offset: int, progress_reporter, current_track) -> int:
+    """Read newly appended HandBrake log lines and emit progress updates."""
+    if not logfile or not os.path.exists(logfile):
+        return offset
+    try:
+        with open(logfile, "r", encoding="utf-8", errors="replace") as fh:
+            fh.seek(offset)
+            chunk = fh.read()
+            new_offset = fh.tell()
+    except OSError:
+        return offset
+    matches = list(_HB_PROGRESS_RE.finditer(chunk))
+    if matches:
+        last = matches[-1]
+        progress_reporter.update(
+            stage="transcoding",
+            percent=float(last.group(1)),
+            eta=last.group(2),
+            current_track=current_track,
+        )
+    return new_offset
+
+
+def _drain_stream(stream, chunks: list[str]) -> None:
+    """Continuously drain a subprocess stdout/stderr pipe to prevent deadlock."""
+    if stream is None:
+        return
+    try:
+        for line in stream:
+            chunks.append(line)
+    finally:
+        if hasattr(stream, "close"):
+            try:
+                stream.close()
+            except OSError:
+                pass
+
+
+def _run_with_progress(cmd, progress_reporter, logfile, current_track) -> str:
+    """Run HandBrake via Popen, draining stdout in a thread while tailing ``logfile``."""
+    progress_reporter.update(stage="transcoding", percent=0.0, current_track=current_track, force=True)
+    offset = os.path.getsize(logfile) if logfile and os.path.exists(logfile) else 0
+    proc = subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    chunks: list[str] = []
+    reader = threading.Thread(target=_drain_stream, args=(proc.stdout, chunks), daemon=True)
+    reader.start()
+    try:
+        while proc.poll() is None:
+            offset = _tail_handbrake_progress(logfile, offset, progress_reporter, current_track)
+            time.sleep(0.5)
+    except BaseException:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        raise
+    finally:
+        reader.join(timeout=5.0)
+    hand_brake_output = "".join(chunks)
+    if proc.returncode != 0:
+        raise subprocess.CalledProcessError(proc.returncode, cmd, output=hand_brake_output)
+    _tail_handbrake_progress(logfile, offset, progress_reporter, current_track)
+    progress_reporter.update(stage="transcoding", percent=100.0, current_track=current_track, force=True)
+    return hand_brake_output
+
+
+def run_handbrake_command(
+    cmd,
+    track=None,
+    track_number=None,
+    progress_reporter=None,
+    logfile=None,
+    current_track=None,
+):
     """
     Execute a HandBrake command and handle errors consistently.
 
     :param cmd: The HandBrake command to execute
     :param track: Optional track object to update status
     :param track_number: Optional track number for error messages
+    :param progress_reporter: Optional JobProgressReporter instance
+    :param logfile: Optional HandBrake logfile path for progress tailing
+    :param current_track: Optional track label for progress updates
     :return: Output from HandBrake command
     :raises subprocess.CalledProcessError: If HandBrake fails
     """
     logging.debug(f"Sending command: {cmd}")
 
     try:
-        hand_brake_output = subprocess.check_output(
-            cmd,
-            shell=True
-        ).decode("utf-8")
+        if progress_reporter is None:
+            hand_brake_output = subprocess.check_output(
+                cmd,
+                shell=True
+            ).decode("utf-8")
+        else:
+            hand_brake_output = _run_with_progress(cmd, progress_reporter, logfile, current_track)
         logging.debug(f"Handbrake exit code: {hand_brake_output}")
         if track:
             track.status = "success"
@@ -63,7 +151,7 @@ def build_handbrake_command(srcpath, filepathname, hb_preset, hb_args, logfile,
     :param main_feature: Whether to use --main-feature flag
     :return: Formatted command string
     """
-    cmd = f"nice {cfg.arm_config['HANDBRAKE_CLI']} " \
+    cmd = f"nice {shlex.quote(str(cfg.arm_config['HANDBRAKE_CLI']))} " \
           f"-i {shlex.quote(srcpath)} " \
           f"-o {shlex.quote(filepathname)} "
 
@@ -126,11 +214,13 @@ def handbrake_main_feature(srcpath, basepath, logfile, job):
     track.filename = track.orig_filename = filename
     db.session.commit()
 
-    hb_args, hb_preset = correct_hb_settings(job)
+    is_uhd = _is_uhd_job(job) or (getattr(job, "disctype", None) == "bluray" and _detect_uhd_from_source(srcpath))
+    hb_args, hb_preset = correct_hb_settings(job, is_uhd=is_uhd)
     cmd = build_handbrake_command(srcpath, filepathname, hb_preset, hb_args, logfile, main_feature=True)
 
+    reporter = JobProgressReporter(getattr(job, "job_id", None))
     try:
-        run_handbrake_command(cmd, track)
+        run_handbrake_command(cmd, track, progress_reporter=reporter, logfile=logfile, current_track="1/1")
         logging.info("Handbrake call successful")
     except subprocess.CalledProcessError:
         job.errors = track.error
@@ -156,14 +246,16 @@ def handbrake_all(srcpath, basepath, logfile, job):
     handbrake_sleep_check(job)
     logging.info("Starting BluRay/DVD transcoding - All titles")
 
-    hb_args, hb_preset = correct_hb_settings(job)
+    is_uhd = _is_uhd_job(job) or (getattr(job, "disctype", None) == "bluray" and _detect_uhd_from_source(srcpath))
+    hb_args, hb_preset = correct_hb_settings(job, is_uhd=is_uhd)
     get_track_info(srcpath, job)
+    reporter = JobProgressReporter(getattr(job, "job_id", None))
 
     logging.debug(f"Total number of tracks is {job.no_of_titles}")
 
     for track in job.tracks:
         # Don't raise error if we past max titles, skip and continue till HandBrake finishes
-        if int(track.track_number) > job.no_of_titles:
+        if job.no_of_titles is not None and int(track.track_number) > int(job.no_of_titles):
             continue
         if track.length < int(cfg.arm_config["MINLENGTH"]):
             # too short
@@ -191,7 +283,14 @@ def handbrake_all(srcpath, basepath, logfile, job):
                                           track_number=track.track_number)
 
             try:
-                run_handbrake_command(cmd, track, track.track_number)
+                run_handbrake_command(
+                    cmd,
+                    track,
+                    track.track_number,
+                    progress_reporter=reporter,
+                    logfile=logfile,
+                    current_track=f"{track.track_number}/{job.no_of_titles}",
+                )
             except subprocess.CalledProcessError:
                 db.session.commit()
                 raise
@@ -203,20 +302,97 @@ def handbrake_all(srcpath, basepath, logfile, job):
     logging.debug(f"\n\r{job.pretty_table()}")
 
 
-def correct_hb_settings(job):
+_VIDEO_EXTENSIONS = {".mkv", ".mp4", ".m2ts", ".ts", ".vob", ".mpg", ".mpeg", ".avi"}
+
+
+def _first_video_file(srcpath: str) -> Path | None:
+    """Return the first video file in ``srcpath`` (or ``srcpath`` itself if a file)."""
+    path = Path(srcpath)
+    if path.is_file():
+        return path
+    if not path.is_dir():
+        return None
+    bdmv_stream = path / "BDMV" / "STREAM"
+    search_dir = bdmv_stream if bdmv_stream.is_dir() else path
+    for entry in sorted(search_dir.iterdir()):
+        if entry.is_file() and entry.suffix.lower() in _VIDEO_EXTENSIONS:
+            return entry
+    return None
+
+
+def _detect_uhd_from_source(srcpath: str, ffprobe_cli: str = "ffprobe") -> bool:
+    """Probe the first video stream in ``srcpath`` with ffprobe; return True if height >= 2160."""
+    if not srcpath:
+        return False
+    target = _first_video_file(srcpath)
+    if target is None:
+        return False
+    try:
+        raw = subprocess.check_output(
+            [
+                ffprobe_cli,
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=height",
+                "-of",
+                "csv=p=0",
+                str(target),
+            ],
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else str(raw)
+    for line in text.splitlines():
+        cleaned = line.strip().rstrip(",")
+        if cleaned.isdigit():
+            return int(cleaned) >= 2160
+    return False
+
+
+def _is_uhd_job(job, is_uhd: bool = False) -> bool:
+    """Return True if explicit flag or job metadata indicates 4K/UHD Blu-ray content."""
+    if is_uhd or getattr(job, "is_uhd", False):
+        return True
+    resolution = str(getattr(job, "resolution", "") or "").lower()
+    if "2160" in resolution or "3840" in resolution or "4k" in resolution or "uhd" in resolution:
+        return True
+    height = getattr(job, "video_height", 0) or 0
+    if isinstance(height, (int, float)) and height >= 2160:
+        return True
+    return False
+
+
+def select_handbrake_preset(job, is_uhd: bool = False) -> str:
+    """Select the HandBrake preset for a job, routing UHD Blu-rays to HB_PRESET_UHD if set."""
+    if job.disctype == "dvd":
+        return getattr(job.config, "HB_PRESET_DVD", "") or ""
+    if job.disctype == "bluray":
+        if _is_uhd_job(job, is_uhd):
+            uhd_preset = getattr(job.config, "HB_PRESET_UHD", None) or cfg.arm_config.get("HB_PRESET_UHD")
+            if uhd_preset:
+                return str(uhd_preset)
+        return getattr(job.config, "HB_PRESET_BD", "") or ""
+    return ""
+
+
+def correct_hb_settings(job, is_uhd: bool = False):
     """
     Get the correct custom arguments/presets for this disc
     :param job: The job
+    :param is_uhd: Whether the source is UHD/4K
     :return: Correct preset and string arguments from A.R.M config
     """
     hb_args = ""
-    hb_preset = ""
     if job.disctype == "dvd":
         hb_args = job.config.HB_ARGS_DVD
-        hb_preset = job.config.HB_PRESET_DVD
     elif job.disctype == "bluray":
         hb_args = job.config.HB_ARGS_BD
-        hb_preset = job.config.HB_PRESET_BD
+    hb_preset = select_handbrake_preset(job, is_uhd=is_uhd)
     return hb_args, hb_preset
 
 
@@ -232,10 +408,18 @@ def handbrake_mkv(srcpath, basepath, logfile, job):
     # Added to limit number of transcodes
     handbrake_sleep_check(job)
     logging.info("Starting Handbrake for MKV files.")
-    hb_args, hb_preset = correct_hb_settings(job)
+    is_uhd = _is_uhd_job(job) or (getattr(job, "disctype", None) == "bluray" and _detect_uhd_from_source(srcpath))
+    hb_args, hb_preset = correct_hb_settings(job, is_uhd=is_uhd)
+
+    reporter = JobProgressReporter(getattr(job, "job_id", None))
+    mkv_files = [
+        name for name in sorted(os.listdir(srcpath))
+        if not name.startswith(".") and os.path.isfile(os.path.join(srcpath, name))
+    ]
+    total_files = len(mkv_files)
 
     # This will fail if the directory raw gets deleted
-    for files in os.listdir(srcpath):
+    for idx, files in enumerate(mkv_files, start=1):
         srcpathname = os.path.join(srcpath, files)
         destfile = os.path.splitext(files)[0]
         # MakeMKV always saves in mkv we need to update the db with the new filename
@@ -253,7 +437,12 @@ def handbrake_mkv(srcpath, basepath, logfile, job):
         logging.info(f"Transcoding file {shlex.quote(files)} to {shlex.quote(filepathname)}")
 
         cmd = build_handbrake_command(srcpathname, filepathname, hb_preset, hb_args, logfile)
-        run_handbrake_command(cmd)
+        run_handbrake_command(
+            cmd,
+            progress_reporter=reporter,
+            logfile=logfile,
+            current_track=f"{idx}/{total_files}",
+        )
 
     logging.info(PROCESS_COMPLETE)
     logging.debug(f"\n\r{job.pretty_table()}")
@@ -292,7 +481,7 @@ def get_track_info(srcpath, job):
                     titles = result.group(2).strip()
                     logging.debug(f"Line found is: {line}")
                     logging.info(f"Found {titles} titles")
-                    job.no_of_titles = titles
+                    job.no_of_titles = int(titles)
                     db.session.commit()
 
             main_feature, t_no = title_finder(aspect, fps, job, line, main_feature, seconds, t_no, t_pattern)

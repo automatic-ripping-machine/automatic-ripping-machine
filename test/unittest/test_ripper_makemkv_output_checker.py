@@ -1,8 +1,6 @@
-import sys
 import unittest
 
-sys.path.insert(0, '/opt/arm')
-from arm.ripper.makemkv import (MakeMKVMessage, MakeMKVOutputChecker,  # noqa: E402
+from arm.ripper.makemkv import (MakeMKVMessage, MakeMKVOutputChecker,
                                 MakeMkvRuntimeError, MessageID)
 
 

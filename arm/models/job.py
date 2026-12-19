@@ -1,20 +1,24 @@
+from __future__ import annotations
+
 import enum
 import logging
 import os
-import psutil
-import pyudev
+import shlex
 import subprocess
+import sys
 import time
-
 from datetime import datetime as dt
+
+import psutil
 from prettytable import PrettyTable
+from sqlalchemy import Boolean, Column, DateTime, Float, Integer, String, Text
 from sqlalchemy.ext.hybrid import hybrid_property
+from sqlalchemy.orm import relationship
 
-from arm.ripper import music_brainz
-from arm.ui import db
 import arm.config.config as cfg
+from arm.db import Base
 
-# THESE IMPORTS ARE REQUIRED FOR THE db.Relationships to work
+# THESE IMPORTS ARE REQUIRED FOR THE Relationships to work
 from arm.models.track import Track  # noqa: F401
 from arm.models.config import Config  # noqa: F401
 
@@ -101,60 +105,66 @@ JOB_STATUS_TRANSCODING = {
 }
 
 
-class Job(db.Model):
+class Job(Base):
     """
     Job Class hold most of the details for each job
     connects to track, config
     """
-    job_id = db.Column(db.Integer, primary_key=True)
-    arm_version = db.Column(db.String(20))
-    crc_id = db.Column(db.String(63))
-    logfile = db.Column(db.String(256))
-    start_time = db.Column(db.DateTime)
-    stop_time = db.Column(db.DateTime)
-    job_length = db.Column(db.String(12))
-    status = db.Column(db.String(32))
+
+    __tablename__ = "job"
+
+    job_id = Column(Integer, primary_key=True)
+    arm_version = Column(String(20))
+    crc_id = Column(String(63))
+    logfile = Column(String(256))
+    start_time = Column(DateTime)
+    stop_time = Column(DateTime)
+    job_length = Column(String(12))
+    status = Column(String(32))
     """Now that we have JobState, we should migrate this column.
-    status = db.Column(
-        db.Enum(JobState, name="job_state_enum", native_enum=False, validate_strings=True),
+    status = Column(
+        Enum(JobState, name="job_state_enum", native_enum=False, validate_strings=True),
         nullable=False
     )
     """
-    stage = db.Column(db.String(63))
-    no_of_titles = db.Column(db.Integer)
-    title = db.Column(db.String(256))
-    title_auto = db.Column(db.String(256))
-    title_manual = db.Column(db.String(256))
-    year = db.Column(db.String(4))
-    year_auto = db.Column(db.String(4))
-    year_manual = db.Column(db.String(4))
-    video_type = db.Column(db.String(20))
-    video_type_auto = db.Column(db.String(20))
-    video_type_manual = db.Column(db.String(20))
-    imdb_id = db.Column(db.String(15))
-    imdb_id_auto = db.Column(db.String(15))
-    imdb_id_manual = db.Column(db.String(15))
-    poster_url = db.Column(db.String(256))
-    poster_url_auto = db.Column(db.String(256))
-    poster_url_manual = db.Column(db.String(256))
-    devpath = db.Column(db.String(15))
-    mountpoint = db.Column(db.String(20))
-    hasnicetitle = db.Column(db.Boolean)
-    errors = db.Column(db.Text)
-    disctype = db.Column(db.String(20))  # dvd/bluray/data/music/unknown
-    label = db.Column(db.String(256))
-    path = db.Column(db.String(256))
-    ejected = db.Column(db.Boolean)
-    updated = db.Column(db.Boolean)
-    pid = db.Column(db.Integer)
-    pid_hash = db.Column(db.Integer)
-    is_iso = db.Column(db.Boolean)
-    manual_start = db.Column(db.Boolean)
-    manual_mode = db.Column(db.Boolean)
-    tracks = db.relationship('Track', backref='job', lazy='dynamic')
-    config = db.relationship('Config', uselist=False, backref="job")
+    stage = Column(String(63))
+    no_of_titles = Column(Integer)
+    title = Column(String(256))
+    title_auto = Column(String(256))
+    title_manual = Column(String(256))
+    year = Column(String(4))
+    year_auto = Column(String(4))
+    year_manual = Column(String(4))
+    video_type = Column(String(20))
+    video_type_auto = Column(String(20))
+    video_type_manual = Column(String(20))
+    imdb_id = Column(String(15))
+    imdb_id_auto = Column(String(15))
+    imdb_id_manual = Column(String(15))
+    poster_url = Column(String(256))
+    poster_url_auto = Column(String(256))
+    poster_url_manual = Column(String(256))
+    devpath = Column(String(64))
+    mountpoint = Column(String(255))
+    hasnicetitle = Column(Boolean)
+    errors = Column(Text)
+    disctype = Column(String(20))  # dvd/bluray/data/music/unknown
+    label = Column(String(256))
+    path = Column(String(256))
+    ejected = Column(Boolean)
+    updated = Column(Boolean)
+    pid = Column(Integer)
+    pid_hash = Column(Integer)
+    is_iso = Column(Boolean)
+    manual_start = Column(Boolean)
+    manual_mode = Column(Boolean)
+    progress_percent = Column(Float)
+    eta = Column(String(64))
+    current_track = Column(String(64))
+    tracks = relationship('Track', backref='job', lazy='dynamic')
+    config = relationship('Config', uselist=False, backref="job")
 
-    def __init__(self, devpath):
+    def __init__(self, devpath: str | None = None):
         """Return a disc object"""
         self.devpath = devpath
         self.mountpoint = ""
@@ -171,10 +181,11 @@ class Job(db.Model):
         self.manual_mode = False
         self.has_track_99 = False
 
-        if self.disctype == "dvd" and not self.label:
+        if self.disctype == "dvd" and not self.label and devpath:
             logging.info("No disk label Available. Trying lsdvd")
-            command = f"lsdvd {devpath} | grep 'Disc Title' | cut -d ' ' -f 3-"
-            lsdvdlbl = str(subprocess.check_output(command, shell=True).strip(), 'utf-8')
+            lsdvd_target = self.mountpoint if sys.platform == "darwin" and self.mountpoint else devpath
+            command = f"lsdvd {shlex.quote(str(lsdvd_target))} | grep 'Disc Title' | cut -d ' ' -f 3-"
+            lsdvdlbl = subprocess.check_output(command, shell=True).strip().decode("utf-8", errors="replace")
             self.label = lsdvdlbl
 
     def __str__(self):
@@ -189,36 +200,47 @@ class Job(db.Model):
     def __repr__(self):
         return f'<Job {self.label}>'
 
-    def parse_udev(self):
-        """Parse udev for properties of current disc"""
-        context = pyudev.Context()
-        device = pyudev.Devices.from_device_file(context, self.devpath)
+    def parse_udev(self) -> None:
+        """Parse disc properties for current disc via the active platform backend."""
         self.disctype = "unknown"
+        if not self.devpath:
+            return
+        try:
+            from arm.os_platform import get_platform
 
-        for key, value in device.items():
-            logging.debug(f"pyudev: {key}: {value}")
-            if key == "ID_FS_LABEL":
-                self.label = value
-                if value == "iso9660":
-                    self.disctype = "data"
-            elif key == "ID_CDROM_MEDIA_BD":
-                self.disctype = "bluray"
-            elif key == "ID_CDROM_MEDIA_DVD":
-                self.disctype = "dvd"
-            elif key == "ID_CDROM_MEDIA_TRACK_COUNT_AUDIO":
-                self.disctype = "music"
-            else:
-                continue
+            info = get_platform().probe_disc(self.devpath)
+        except (ModuleNotFoundError, NotImplementedError):
+            logging.debug("Platform backend not available; skipping disc probe")
+            return
+        if info.label:
+            self.label = info.label
+        if info.mountpoint:
+            self.mountpoint = info.mountpoint
+        self.disctype = info.disctype
 
-    def get_pid(self):
+    def get_pid(self) -> None:
         """
-        Get the jobs process id
+        Get the jobs process id and creation timestamp hash.
         :return: None
         """
         pid = os.getpid()
         process_id = psutil.Process(pid)
         self.pid = pid
-        self.pid_hash = hash(process_id)
+        self.pid_hash = int(process_id.create_time())
+
+    def is_process_alive(self) -> bool:
+        """Return True if this job's recorded process is still running."""
+        if self.pid is None or not psutil.pid_exists(self.pid):
+            return False
+        try:
+            proc = psutil.Process(self.pid)
+            if proc.status() == psutil.STATUS_ZOMBIE:
+                return False
+            if self.pid_hash is not None and int(proc.create_time()) != self.pid_hash:
+                return False
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            return False
+        return True
 
     def get_disc_type(self, found_hvdvd_ts):
         """
@@ -227,6 +249,8 @@ class Job(db.Model):
         :return: None
         """
         if self.disctype == "music":
+            from arm.ripper import music_brainz
+
             logging.debug("Disc is music.")
             self.label = music_brainz.main(self)
         elif _disc_dir_exists(self.mountpoint, "AUDIO_TS") and _listdir_safe(self.mountpoint + "/AUDIO_TS"):
@@ -256,11 +280,17 @@ class Job(db.Model):
 
         return - only the logfile - setup_logging() adds the full path
         """
+        from arm.ripper import music_brainz
+
         # Use the music label if we can find it - defaults to music_cd.log
-        disc_id = music_brainz.get_disc_id(self)
-        logging.debug(f"music_id: {disc_id}")
-        mb_title = music_brainz.get_title(disc_id, self)
-        logging.debug(f"mm_title: {mb_title}")
+        try:
+            disc_id = music_brainz.get_disc_id(self)
+            logging.debug(f"music_id: {disc_id}")
+            mb_title = music_brainz.get_title(disc_id, self)
+            logging.debug(f"mm_title: {mb_title}")
+        except Exception as exc:
+            logging.warning(f"Audio CD identification failed ({exc}); using default log name.")
+            return "music_cd"
 
         if mb_title == "not identified":
             self.label = self.title = mb_title

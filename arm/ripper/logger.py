@@ -11,17 +11,40 @@ import logging.handlers
 import time
 
 import arm.config.config as cfg
+from arm.core.utils import safe_path_component
+from arm.os_platform import get_platform
 
 
-short_format = (
-    "%(levelname)s:"
-    + (" %(module)s.%(funcName)s:" if cfg.arm_config["LOGLEVEL"] == "DEBUG" else "")
-    + " %(message)s"
-)
-long_format = f"%(asctime)s ARM: {short_format}"
+def _format_strings() -> tuple[str, str]:
+    """Return (short_format, long_format) lazily from active config."""
+    short_fmt = (
+        "%(levelname)s:"
+        + (" %(module)s.%(funcName)s:" if cfg.arm_config.get("LOGLEVEL") == "DEBUG" else "")
+        + " %(message)s"
+    )
+    return short_fmt, f"%(asctime)s ARM: {short_fmt}"
 
-short_formatter = logging.Formatter(short_format, datefmt=cfg.arm_config["DATE_FORMAT"])
-long_formatter = logging.Formatter(long_format, datefmt=cfg.arm_config["DATE_FORMAT"])
+
+def _get_formatters() -> tuple[logging.Formatter, logging.Formatter]:
+    """Build short and long log formatters lazily from active config."""
+    short_fmt, long_fmt = _format_strings()
+    datefmt = cfg.arm_config.get("DATE_FORMAT")
+    return (
+        logging.Formatter(short_fmt, datefmt=datefmt),
+        logging.Formatter(long_fmt, datefmt=datefmt),
+    )
+
+
+def __getattr__(name: str):
+    if name == "short_format":
+        return _format_strings()[0]
+    if name == "long_format":
+        return _format_strings()[1]
+    if name == "short_formatter":
+        return _get_formatters()[0]
+    if name == "long_formatter":
+        return _get_formatters()[1]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def setup_job_log(job):
@@ -36,7 +59,8 @@ def setup_job_log(job):
         else:
             valid_label = "no_label"
     else:
-        valid_label = job.label.replace("/", "_")
+        valid_label = job.label
+    valid_label = safe_path_component(str(valid_label), fallback="no_label", max_bytes=180)
 
     log_file_name = f"{valid_label}.log"
     new_log_file = f"{valid_label}_{job.stage}.log"
@@ -95,8 +119,11 @@ def clean_up_logs(logpath, loglife):
 
 
 def _create_file_handler(filename):
-    file_handler = logging.FileHandler(os.path.join(cfg.arm_config["LOGPATH"], filename))
-    file_handler.setFormatter(long_formatter)
+    log_dir = cfg.arm_config["LOGPATH"]
+    os.makedirs(log_dir, exist_ok=True)
+    _, long_fmt = _get_formatters()
+    file_handler = logging.FileHandler(os.path.join(log_dir, filename))
+    file_handler.setFormatter(long_fmt)
     return file_handler
 
 
@@ -120,20 +147,23 @@ def create_early_logger(stdout=True, syslog=True, file=True):
     # named logger left setup messages (lease, tray wait, setup failures) without a handler.
     logger = logging.getLogger()
     logger.setLevel(cfg.arm_config["LOGLEVEL"])
+    short_fmt, _ = _get_formatters()
 
     if file:
         logger.addHandler(_create_file_handler("arm.log"))
 
     if syslog:
-        # create syslog logger handler
-        stream_handler = logging.handlers.SysLogHandler(address='/dev/log')
-        stream_handler.setFormatter(short_formatter)
-        logger.addHandler(stream_handler)
+        syslog_addr = get_platform().syslog_address()
+        if syslog_addr is not None:
+            # create syslog logger handler
+            stream_handler = logging.handlers.SysLogHandler(address=syslog_addr)
+            stream_handler.setFormatter(short_fmt)
+            logger.addHandler(stream_handler)
 
     if stdout:
         # create stream logger handler
         stream_print = logging.StreamHandler()
-        stream_print.setFormatter(short_formatter)
+        stream_print.setFormatter(short_fmt)
         logger.addHandler(stream_print)
 
     return logger

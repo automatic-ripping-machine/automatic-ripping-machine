@@ -2,6 +2,8 @@
 """Identification of dvd/bluray"""
 
 import os
+import subprocess
+import sys
 import logging
 import urllib
 import re
@@ -17,12 +19,13 @@ import xml.parsers.expat
 import arm.config.config as cfg
 from arm.models import Job
 
+from arm.os_platform import get_platform
 from arm.ripper import utils
 from arm.ripper.ProcessHandler import arm_subprocess
 from arm.ui import db
 
 # flake8: noqa: W605
-from arm.ui import utils as ui_utils
+from arm.core import metadata
 
 
 def find_mount(devpath: str) -> Optional[str]:
@@ -45,19 +48,13 @@ def check_mount(job: Job) -> bool:
 
     :return: ``True`` if mount exists now, ``False`` otherwise
     """
-    if mountpoint := find_mount(job.devpath):
-        logging.info(f"Found disc {job.devpath} mounted at {mountpoint}")
-        job.mountpoint = mountpoint
-    else:
-        logging.info(f"Trying to mount disc at {job.devpath}...")
-        arm_subprocess(["mount", "--source", job.devpath])
-        if mountpoint := find_mount(job.devpath):
-            logging.info(f"Successfully mounted disc to {mountpoint}")
-            job.mountpoint = mountpoint
-        else:
-            logging.error("Disc was not and could not be mounted. Rip might fail.")
-            return False
-    return True
+    mountpoint = get_platform().ensure_mounted(job.devpath)
+    if mountpoint is not None:
+        logging.info(f"Found/mounted disc {job.devpath} at {mountpoint}")
+        job.mountpoint = str(mountpoint)
+        return True
+    logging.error("Disc was not and could not be mounted. Rip might fail.")
+    return False
 
 
 def identify(job):
@@ -92,7 +89,7 @@ def identify(job):
                          f"disctype: {job.disctype}")
             logging.debug(f"identify.job.end ---- \n\r{job.pretty_table()}")
     # No need to warn if we cant unmount
-    arm_subprocess(["umount", job.devpath])
+    get_platform().unmount_for_raw_access(job.devpath)
 
 
 def identify_bluray(job):
@@ -205,7 +202,7 @@ def identify_dvd(job):
         job.crc_id = str(crc64)
         urlstring = f"https://1337server.pythonanywhere.com/api/v1/?mode=s&crc64={crc64}"
         logging.debug(urlstring)
-        dvd_info_xml = urllib.request.urlopen(urlstring).read()
+        dvd_info_xml = urllib.request.urlopen(urlstring, timeout=30).read()
         arm_api_json = json.loads(dvd_info_xml)
         logging.debug(f"dvd xml - {arm_api_json}")
         logging.debug(f"results = {arm_api_json['results']}")
@@ -256,20 +253,47 @@ def identify_dvd(job):
 
     # Track 99 detection
     # -Oy means output a python dict
-    output = arm_subprocess(["lsdvd", "-Oy", job.devpath])
-    if output:
-        try:
-            # literal_eval only accepts literals so we have to adjust the output slightly
-            tracks = literal_eval(re.sub(r"^.*\{", "{", output)).get("track", [])
-            logging.debug(f"Detected {len(tracks)} tracks")
-            if len(tracks) == 99:
-                job.has_track_99 = True
-                if cfg.arm_config["PREVENT_99"]:
-                    raise utils.RipperException("Track 99 found and PREVENT_99 is enabled")
-        except (SyntaxError, AttributeError) as e:
-            logging.error("Failed to parse lsdvd output", exc_info=e)
+    lsdvd_target = (
+        job.mountpoint
+        if sys.platform == "darwin" and job.mountpoint and os.path.isdir(job.mountpoint)
+        else job.devpath
+    )
+    tracks = _run_lsdvd_tracks(lsdvd_target)
+    if tracks:
+        logging.debug(f"Detected {len(tracks)} tracks")
+        if len(tracks) == 99:
+            job.has_track_99 = True
+            if cfg.arm_config["PREVENT_99"]:
+                raise utils.RipperException("Track 99 found and PREVENT_99 is enabled")
 
     return True
+
+
+def _run_lsdvd_tracks(target: str) -> list:
+    """Run ``lsdvd -Oy`` keeping stderr separate so libdvdread warnings don't break literal_eval."""
+    try:
+        res = subprocess.run(
+            ["lsdvd", "-Oy", target],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        logging.debug("lsdvd invocation failed for %s: %s", target, exc)
+        return []
+
+    if res.stderr:
+        logging.debug("lsdvd stderr: %s", res.stderr.strip())
+    if res.returncode != 0 or not (res.stdout or "").strip():
+        return []
+    try:
+        payload = re.sub(r"^.*?\{", "{", res.stdout, count=1, flags=re.DOTALL)
+        parsed = literal_eval(payload)
+        return parsed.get("track", []) if isinstance(parsed, dict) else []
+    except (SyntaxError, ValueError, AttributeError) as exc:
+        logging.error("Failed to parse lsdvd output", exc_info=exc)
+        return []
 
 
 def get_video_details(job):
@@ -315,7 +339,7 @@ def update_job(job, search_results):
         return None
     new_year = search_results['Search'][0]['Year']
     title = utils.clean_for_filename(search_results['Search'][0]['Title'])
-    logging.debug(f"Webservice successful.  New title is {title}.  New Year is: {new_year}")
+    logging.debug("Webservice metadata lookup succeeded")
     args = {
         'year_auto': str(new_year),
         'year': str(new_year),
@@ -356,12 +380,12 @@ def metadata_selector(job, title=None, year=None):
     search_results = None
     if cfg.arm_config['METADATA_PROVIDER'].lower() == "tmdb":
         logging.debug("provider tmdb")
-        search_results = ui_utils.tmdb_search(title, year)
+        search_results = metadata.tmdb_search(title, year)
         if search_results is not None:
             update_job(job, search_results)
     elif cfg.arm_config['METADATA_PROVIDER'].lower() == "omdb":
         logging.debug("provider omdb")
-        search_results = ui_utils.call_omdb_api(str(title), str(year))
+        search_results = metadata.call_omdb_api(str(title), str(year) if year else None)
         if search_results is not None:
             update_job(job, search_results)
     else:

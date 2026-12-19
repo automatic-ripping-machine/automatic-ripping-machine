@@ -165,6 +165,7 @@ def data_job(tmp_path, monkeypatch):
                              LOGPATH=str(tmp_path))
     job = SimpleNamespace(label="DATA", video_type="unknown", devpath="/dev/sr0", logfile="job.log",
                           config=config, status="active", errors=None)
+    monkeypatch.setattr(utils.sys, "platform", "linux")
     monkeypatch.setitem(cfg.arm_config, "DATA_RIP_PARAMETERS", "")
     monkeypatch.setattr(utils, "database_updater", _set_attrs)
 

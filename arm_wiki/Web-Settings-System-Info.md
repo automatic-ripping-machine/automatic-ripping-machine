@@ -97,14 +97,15 @@ The 'Hardware Transcoding Support' card provides feedback on what hardware encod
   height=""
 />
 
-ARM support transcoding using Intel, AMD and Nvidia hardware.
+ARM supports hardware-accelerated transcoding using Intel, AMD, Nvidia, and Apple hardware.
 For more information, refer to the specific section of the wiki below.
 
 - [Adding Intel QSV Support](Hardware-Transcode-Intel-QSV)
 - [Adding AMD VCE Support](Hardware-Transcode-AMD-VCE)
 - [NVIDIA NVENC support](Hardware-Transcode-Nvidia-NVENC)
+- [Apple VideoToolbox support](Hardware-Transcode-Apple-VideoToolbox)
 
-The page reports transcoding status as either success or fail
+The page reports transcoding status (Intel QuickSync, Nvidia NVENC, AMD VCN, and Apple VideoToolbox) as either success or fail
 - Transcoding supported
   <img src="https://raw.githubusercontent.com/automatic-ripping-machine/automatic-ripping-machine/refs/heads/main/arm/ui/static/img/success.png" width="20px">
 - Transcoding not Supported

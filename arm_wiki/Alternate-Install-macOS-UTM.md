@@ -1,5 +1,7 @@
 # macOS with UTM (Docker)
 
+> **Note:** ARM now supports running natively on macOS without Docker or a VM. For most users, we recommend the native [macOS (Native)](Alternate-Install-macOS) installation instead of UTM.
+
 > [!CAUTION]
 > This installation method is not supported or maintained by the ARM Developers.
 > For full support and continued maintenance,

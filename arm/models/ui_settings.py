@@ -1,18 +1,25 @@
-from arm.ui import db
+from __future__ import annotations
+
+from sqlalchemy import Boolean, Column, Integer, String
+
+from arm.db import Base
 
 
-class UISettings(db.Model):
+class UISettings(Base):
     """
     Class to hold the A.R.M ui settings
     """
-    id = db.Column(db.Integer, autoincrement=True, primary_key=True)
-    use_icons = db.Column(db.Boolean)
-    save_remote_images = db.Column(db.Boolean)
-    bootstrap_skin = db.Column(db.String(64))
-    language = db.Column(db.String(4))
-    index_refresh = db.Column(db.Integer)
-    database_limit = db.Column(db.Integer)
-    notify_refresh = db.Column(db.Integer)
+
+    __tablename__ = "ui_settings"
+
+    id = Column(Integer, autoincrement=True, primary_key=True)
+    use_icons = Column(Boolean)
+    save_remote_images = Column(Boolean)
+    bootstrap_skin = Column(String(64))
+    language = Column(String(4))
+    index_refresh = Column(Integer)
+    database_limit = Column(Integer)
+    notify_refresh = Column(Integer)
 
     def __init__(self, use_icons=None, save_remote_images=None,
                  bootstrap_skin=None, language=None, index_refresh=None,

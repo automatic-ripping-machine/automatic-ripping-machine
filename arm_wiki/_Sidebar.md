@@ -44,12 +44,14 @@
      - [Debian](Alternate-Install-Debian)
      - [Open Media Vault](Alternate-Install-OMV)
      - [TrueNAS](Alternate-Install-TrueNAS)
+     - [macOS (Native)](Alternate-Install-macOS)
      - [macOS with UTM (Docker)](Alternate-Install-macOS-UTM)
 
 **Hardware Configuration**
    - [Adding Intel QSV Support](Hardware-Transcode-Intel-QSV)
    - [Adding AMD VCE Support](Hardware-Transcode-AMD-VCE)
    - [NVIDIA NVENC support](Hardware-Transcode-Nvidia-NVENC)
+   - [Apple VideoToolbox support](Hardware-Transcode-Apple-VideoToolbox)
 
 
 **Troubleshooting**
