@@ -14,13 +14,26 @@ DEFAULT_UID=1000
 DEFAULT_GID=1000
 
 
-# Function to check if the ARM user has ownership of the requested folder
+# Function to ensure the ARM user has ownership of the requested folder
 check_folder_ownership() {
     local check_dir="$1"  # Get the folder path from the first argument
+    local recursive="${2:-false}"
     local folder_uid=$(stat -c "%u" "$check_dir")
     local folder_gid=$(stat -c "%g" "$check_dir")
 
     echo "Checking ownership of $check_dir"
+
+    if [ "$folder_uid" != "$ARM_UID" ] || [ "$folder_gid" != "$ARM_GID" ]; then
+        echo "[INFO]: Ownership mismatch on $check_dir ($folder_uid:$folder_gid != $ARM_UID:$ARM_GID); updating..."
+        if [ "$recursive" = "true" ]; then
+            chown -R "$ARM_UID:$ARM_GID" "$check_dir" || true
+        else
+            chown "$ARM_UID:$ARM_GID" "$check_dir" || true
+        fi
+
+        folder_uid=$(stat -c "%u" "$check_dir")
+        folder_gid=$(stat -c "%g" "$check_dir")
+    fi
 
     if [ "$folder_uid" != "$ARM_UID" ] || [ "$folder_gid" != "$ARM_GID" ]; then
         echo "---------------------------------------------"
@@ -70,6 +83,9 @@ for dir in $SUBDIRS ; do
   fi
 done
 
+# Ensure logs volume is owned by ARM (non-recursive)
+check_folder_ownership "/home/arm/logs"
+
 echo "Removing any link between music and Music"
 if [ -h /home/arm/Music ]; then
   echo "Music symbolic link found, removing link"
@@ -78,7 +94,7 @@ fi
 
 ##### Setup ARM-specific config files if not found
 # Check ownership of the ARM config folder
-check_folder_ownership "/etc/arm/config"
+check_folder_ownership "/etc/arm/config" "true"
 
 mkdir -p /etc/arm/config
 CONFS="arm.yaml apprise.yaml"
