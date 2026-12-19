@@ -3,14 +3,12 @@ Opening or ejecting a tray fires the same udev "change" event as inserting a
 disc. ARM should exit quietly when there is no disc, not send a "fatal error"
 notification.
 """
-import sys
 import unittest
 from argparse import Namespace
 from unittest.mock import MagicMock, patch
 
-sys.path.insert(0, '/opt/arm')
-from arm.models.system_drives import CDS  # noqa: E402
-from arm.ripper import main as ripper_main  # noqa: E402
+from arm.models.system_drives import CDS
+from arm.ripper import main as ripper_main
 
 
 def fake_drive(status):

@@ -1,26 +1,33 @@
-from arm.ui import db
+from __future__ import annotations
+
+from sqlalchemy import BigInteger, Boolean, Column, Float, ForeignKey, Integer, String, Text
+
+from arm.db import Base
 
 
-class Track(db.Model):
+class Track(Base):
     """ Holds all the individual track details for each job """
-    track_id = db.Column(db.Integer, primary_key=True)
-    job_id = db.Column(db.Integer, db.ForeignKey('job.job_id'))
-    track_number = db.Column(db.String(4))
-    length = db.Column(db.Integer)
-    aspect_ratio = db.Column(db.String(20))
-    fps = db.Column(db.Float)
-    main_feature = db.Column(db.Boolean)
-    basename = db.Column(db.String(256))
-    filename = db.Column(db.String(256))
-    orig_filename = db.Column(db.String(256))
-    new_filename = db.Column(db.String(256))
-    ripped = db.Column(db.Boolean)
-    status = db.Column(db.String(32))
-    error = db.Column(db.Text)
-    source = db.Column(db.String(32))
-    process = db.Column(db.Boolean)
-    chapters = db.Column(db.Integer, default=0)
-    filesize = db.Column(db.BigInteger, default=0)
+
+    __tablename__ = "track"
+
+    track_id = Column(Integer, primary_key=True)
+    job_id = Column(Integer, ForeignKey('job.job_id'))
+    track_number = Column(String(4))
+    length = Column(Integer)
+    aspect_ratio = Column(String(20))
+    fps = Column(Float)
+    main_feature = Column(Boolean)
+    basename = Column(String(256))
+    filename = Column(String(256))
+    orig_filename = Column(String(256))
+    new_filename = Column(String(256))
+    ripped = Column(Boolean)
+    status = Column(String(32))
+    error = Column(Text)
+    source = Column(String(32))
+    process = Column(Boolean)
+    chapters = Column(Integer, default=0)
+    filesize = Column(BigInteger, default=0)
 
     def __init__(self, job_id, track_number, length, aspect_ratio,
                  fps, main_feature, source, basename, filename,

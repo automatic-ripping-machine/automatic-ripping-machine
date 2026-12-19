@@ -19,7 +19,7 @@ route_notifications = Blueprint('route_notifications', __name__,
                                 static_folder='../static')
 
 
-@app.context_processor
+@route_notifications.app_context_processor
 def arm_nav_notify():
     """
     inject the unread notification count to all pages for the navbar count

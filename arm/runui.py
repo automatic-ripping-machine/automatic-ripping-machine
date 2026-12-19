@@ -1,41 +1,49 @@
 # pylint: disable=wrong-import-position
 """Main run page for armui"""
+import logging
 import os
 import sys
 import signal
 
-# set the PATH to /arm/arm, so we can handle imports properly
-sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+# set the PATH to repo root without leaving arm/ on sys.path[0] (prevents shadowing stdlib modules)
+_script_dir = os.path.dirname(os.path.abspath(__file__))
+_repo_root = os.path.abspath(os.path.join(_script_dir, ".."))
+sys.path[:] = [p for p in sys.path if os.path.abspath(p or ".") != _script_dir]
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
 
 import arm.config.config as cfg  # noqa E402
-import arm.ui.routes  # noqa E402
 import arm.ui.settings.DriveUtils  # noqa E402
 import arm.ui.utils  # noqa E402
 
-from arm.ui import app  # noqa E402
+from arm.ui import app, create_app  # noqa E402
 
 shutdown_requested = False
 
 
-def startup():
+def startup(flask_app=None):
     """ARM UI Startup check on database config"""
-    db_update = arm.ui.utils.arm_db_check()
-    if db_update["db_current"]:
-        app.logger.info("Updating Optical Drives")
-        arm.ui.settings.DriveUtils.drives_update(startup=True)
+    target_app = flask_app or app
+    with target_app.app_context():
+        db_update = arm.ui.utils.arm_db_check()
+        if db_update["db_current"]:
+            arm.ui.utils.arm_db_cfg()
+            target_app.logger.info("Updating Optical Drives")
+            arm.ui.settings.DriveUtils.drives_update(startup=True)
 
 
 def handle_shutdown(signum, frame):
     """ARM handle SIGTERM/SIGINT for graceful shutdown"""
     global shutdown_requested
     shutdown_requested = True
-    app.logger.info("Received shutdown signal (%s). Shutting down ARM-UI.", signum)
+    logging.getLogger(__name__).info("Received shutdown signal (%s). Shutting down ARM-UI.", signum)
     sys.exit(0)
 
 
-# Register signal handlers
-signal.signal(signal.SIGTERM, handle_shutdown)      # systemd shutdown command
-signal.signal(signal.SIGINT, handle_shutdown)       # keyboard interrupt
+def register_signal_handlers():
+    """Register SIGTERM/SIGINT handlers when running the standalone Web UI."""
+    signal.signal(signal.SIGTERM, handle_shutdown)      # systemd shutdown command
+    signal.signal(signal.SIGINT, handle_shutdown)       # keyboard interrupt
 
 
 def is_docker():
@@ -56,40 +64,35 @@ def is_docker():
 
 
 def get_host():
-    host = cfg.arm_config['WEBSERVER_IP']
-    # Check if auto ip address 'x.x.x.x' or if inside docker - set internal ip from host and use WEBSERVER_IP for notify
-    if host == 'x.x.x.x' or is_docker():
-        # autodetect host IP address
-        from netifaces import interfaces, ifaddresses, AF_INET
-        ip_list = []
-        for interface in interfaces():
-            inet_links = ifaddresses(interface).get(AF_INET, [])
-            for link in inet_links:
-                ip = link['addr']
-                if ip != '127.0.0.1':
-                    ip_list.append(ip)
-        if len(ip_list) > 0:
-            host = ip_list[0]
-        else:
-            host = '127.0.0.1'
+    host = cfg.arm_config.get('WEBSERVER_IP', '')
+    if sys.platform == 'darwin' and (not host or host == 'x.x.x.x'):
+        return '127.0.0.1'
+    if is_docker():
+        return '0.0.0.0'
+    # Check if auto ip address 'x.x.x.x' - set internal ip from host
+    if host == 'x.x.x.x':
+        from arm.core.utils import get_local_ip
+        host = get_local_ip()
     return host
 
 
 # Start ARM using waitress, default number of threads is "4", set ARM count to "40"
 # Higher thread count to accommodate slow blocking processes when the UI is polling the ripper during ripping
 if __name__ == '__main__':
+    register_signal_handlers()
+    flask_app = create_app()
     host = get_host()
     port = cfg.arm_config['WEBSERVER_PORT']
-    app.logger.info("Starting ARM-UI on interface address - %s:%s", host, port)
+    flask_app.logger.info("Starting ARM-UI on interface address - %s:%s", host, port)
 
     # Run ARM Startup
-    startup()
+    startup(flask_app)
 
     from waitress import serve
 
     try:
-        serve(app, host=host, port=port, threads=40)
+        serve(flask_app, host=host, port=port, threads=40)
     except KeyboardInterrupt:
-        app.logger.info("Keyboard interrupt received, shutting down ARM-UI.")
+        flask_app.logger.info("Keyboard interrupt received, shutting down ARM-UI.")
     finally:
-        app.logger.info("ARM-UI shutdown complete.")
+        flask_app.logger.info("ARM-UI shutdown complete.")

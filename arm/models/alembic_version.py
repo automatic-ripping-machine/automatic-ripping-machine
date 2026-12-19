@@ -1,11 +1,18 @@
-from arm.ui import db
+from __future__ import annotations
+
+from sqlalchemy import Column, String
+
+from arm.db import Base
 
 
-class AlembicVersion(db.Model):
+class AlembicVersion(Base):
     """
     Class to hold the A.R.M db version
     """
-    version_num = db.Column(db.String(36), autoincrement=False, primary_key=True)
+
+    __tablename__ = "alembic_version"
+
+    version_num = Column(String(36), autoincrement=False, primary_key=True)
 
     def __init__(self, version=None):
         self.version_num = version

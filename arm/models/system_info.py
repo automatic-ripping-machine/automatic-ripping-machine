@@ -1,21 +1,28 @@
+from __future__ import annotations
+
+import logging
 import platform
-import psutil
 import re
 import subprocess
-import logging
 
-from arm.ui import db
+import psutil
+from sqlalchemy import Column, Float, Integer, String, Unicode
+
+from arm.db import Base
 
 
-class SystemInfo(db.Model):
+class SystemInfo(Base):
     """
     Class to hold the system (server) information
     """
-    id = db.Column(db.Integer, index=True, primary_key=True)
-    name = db.Column(db.String(100))
-    cpu = db.Column(db.String(20))
-    description = db.Column(db.Unicode(200))
-    mem_total = db.Column(db.Float())
+
+    __tablename__ = "system_info"
+
+    id = Column(Integer, index=True, primary_key=True)
+    name = Column(String(100))
+    cpu = Column(String(100))
+    description = Column(Unicode(200))
+    mem_total = Column(Float())
 
     def __init__(self, name="ARM Server", description="Automatic Ripping Machine main server"):
         self.get_cpu_info()
@@ -34,7 +41,9 @@ class SystemInfo(db.Model):
         if platform.system() == "Windows":
             self.cpu = platform.processor()
         elif platform.system() == "Darwin":
-            self.cpu = subprocess.check_output(['/usr/sbin/sysctl', "-n", "machdep.cpu.brand_string"]).strip()
+            self.cpu = subprocess.check_output(
+                ["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"]
+            ).decode("utf-8").strip()
         elif platform.system() == "Linux":
             command = "cat /proc/cpuinfo"
             fulldump = subprocess.check_output(command, shell=True).decode()

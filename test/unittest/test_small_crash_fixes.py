@@ -3,32 +3,34 @@ Small bugs that made ARM crash, or report nonsense, instead of handling an
 edge case. One test class per fix.
 """
 import subprocess
-import sys
 import unittest
 from contextlib import ExitStack
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-sys.path.insert(0, '/opt/arm')
-from arm.models import system_drives  # noqa: E402
-from arm.ripper import ARMInfo, arm_ripper, handbrake, makemkv  # noqa: E402
-from arm.ui import app  # noqa: E402
-from arm.ui.jobs import jobs as jobs_routes  # noqa: E402
-from arm.ui.settings import DriveUtils, settings as settings_routes  # noqa: E402
+from arm.ripper import ARMInfo, arm_ripper, handbrake, makemkv
+from arm.ui.jobs import jobs as jobs_routes
+from arm.ui.settings import DriveUtils, settings as settings_routes
 
 
 class TestTrayStatusErrors(unittest.TestCase):
-    """system_drives._tray_status: f"{err:s}" raised TypeError inside the except blocks"""
+    """LinuxPlatform.get_tray_status handles bad devpath and ioctl errors without crashing"""
 
     def test_bad_devpath_returns_none(self):
-        with patch.object(system_drives.os, "open", side_effect=TypeError("expected str, got NoneType")):
-            self.assertIsNone(system_drives._tray_status(None))
+        from arm.os_platform.base import CDS as PlatformCDS
+        from arm.os_platform.linux import LinuxPlatform
+
+        with patch("arm.os_platform.linux.os.open", side_effect=TypeError("expected str, got NoneType")):
+            self.assertEqual(LinuxPlatform().get_tray_status(None), PlatformCDS.NO_INFO)
 
     def test_ioctl_error_returns_none(self):
-        with patch.object(system_drives.os, "open", return_value=99), \
-                patch.object(system_drives.os, "close"), \
-                patch.object(system_drives.fcntl, "ioctl", side_effect=OSError(5, "Input/output error")):
-            self.assertIsNone(system_drives._tray_status("/dev/sr0"))
+        from arm.os_platform.base import CDS as PlatformCDS
+        from arm.os_platform.linux import LinuxPlatform
+
+        with patch("arm.os_platform.linux.os.open", return_value=99), \
+                patch("arm.os_platform.linux.os.close"), \
+                patch("fcntl.ioctl", side_effect=OSError(5, "Input/output error")):
+            self.assertEqual(LinuxPlatform().get_tray_status("/dev/sr0"), PlatformCDS.NO_INFO)
 
 
 class TestHandBrakeScanFailure(unittest.TestCase):
@@ -52,9 +54,7 @@ class TestMakeMkvDriveNotLinked(unittest.TestCase):
         with patch.object(makemkv, "prep_mkv"), \
                 patch.object(makemkv, "get_drives", return_value=[SimpleNamespace(mount="/dev/sr0", index=0)]), \
                 patch.object(makemkv.SystemDrives, "query", drives), \
-                patch.object(makemkv.db.session, "add"), \
-                patch.object(makemkv.db.session, "commit"), \
-                patch.object(makemkv.db.session, "refresh"):
+                patch.object(makemkv.db, "session", MagicMock()):
             with self.assertRaises(ValueError) as raised:
                 makemkv.makemkv(job)
         self.assertIn("not linked to job 7", str(raised.exception))
@@ -91,6 +91,8 @@ class TestActiveRipsPage(unittest.TestCase):
     """/activerips: filter_by() with a positional expression raised TypeError"""
 
     def test_page_builds_the_query(self):
+        from arm.ui import app
+
         with app.app_context(), app.test_request_context("/activerips"), \
                 patch.object(jobs_routes, "render_template", return_value="ok") as render:
             self.assertEqual(jobs_routes.rips.__wrapped__(), "ok")
@@ -98,27 +100,31 @@ class TestActiveRipsPage(unittest.TestCase):
 
 
 class TestManualStartDevicePath(unittest.TestCase):
-    """drive_manual: lstrip('/dev/') strips characters, so /dev/dvd became ''"""
+    """drive_manual: delegates to ArmService.start_rip with the full drive.mount path."""
 
     def test_dev_prefix_is_removed_once(self):
+        from arm.ui import app
+
         drives = MagicMock()
         drives.filter_by.return_value.first.return_value = SimpleNamespace(mount="/dev/dvd", name="DVD")
-        process = MagicMock(returncode=0)
-        process.communicate.return_value = ("", "")
         with ExitStack() as stack:
             stack.enter_context(app.test_request_context("/drive/manual/1"))
             stack.enter_context(patch.object(settings_routes.SystemDrives, "query", drives))
-            popen = stack.enter_context(patch.object(settings_routes.subprocess, "Popen", return_value=process))
+            start_rip = stack.enter_context(
+                patch.object(settings_routes.ArmService, "start_rip", return_value=1234)
+            )
             stack.enter_context(patch.object(settings_routes, "flash"))
             stack.enter_context(patch.object(settings_routes, "redirect", return_value="redirected"))
             settings_routes.drive_manual.__wrapped__("1")
-        self.assertTrue(popen.call_args.args[0].endswith("docker_arm_wrapper.sh dvd"))
+        start_rip.assert_called_once_with("/dev/dvd", background=True)
 
 
 class TestNewDriveCount(unittest.TestCase):
     """drives_update: returned old - new, so one new drive was reported as -1"""
 
     def test_one_new_drive_is_one(self):
+        from arm.ui import app
+
         drives = MagicMock()
         drives.count.side_effect = [1, 2]
         drives.all.return_value = []

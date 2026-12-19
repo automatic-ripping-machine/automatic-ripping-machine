@@ -4,7 +4,7 @@ Also used to connect to both omdb and tmdb
 """
 import contextlib
 import os
-import subprocess
+import signal
 import re
 import html
 from collections import deque
@@ -87,6 +87,17 @@ def process_logfile(logfile, job, job_results):
         :param job_results: the {} of
         :return: should be dict for the json api
     """
+    if getattr(job, "progress_percent", None) is not None:
+        pct = float(job.progress_percent)
+        job_results["progress"] = f"{pct:.2f}"
+        job_results["progress_round"] = int(pct)
+        job_results["eta"] = getattr(job, "eta", None) or "Unknown"
+        job_results["stage"] = getattr(job, "stage", None) or "Unknown"
+        current_track = getattr(job, "current_track", None)
+        if current_track:
+            job_results["current_track"] = current_track
+        return job_results
+
     app.logger.debug(f"Disc Type: {job.disctype}, Status: {job.status}")
     if job.disctype in {"dvd", "bluray"}:
         if job.status == JobState.VIDEO_RIPPING.value:
@@ -336,7 +347,9 @@ def read_all_log_lines(log_file):
 
 def search(search_query):
     """ Queries ARMui db for the movie/show matching the query"""
-    safe_search = re.sub(r'[^a-zA-Z\d]', '', search_query)
+    if not search_query:
+        return {}
+    safe_search = re.sub(r'[^a-zA-Z\d]', '', str(search_query))
     safe_search = f"%{safe_search}%"
     app.logger.debug('-' * 30)
 
@@ -411,8 +424,8 @@ def delete_job(job_id, mode):
                     app.logger.debug("No errors: job_id=" + str(post_value))
                     drive_utils.job_cleanup(job_id)
                     Track.query.filter_by(job_id=job_id).delete()
-                    Job.query.filter_by(job_id=job_id).delete()
                     Config.query.filter_by(job_id=job_id).delete()
+                    Job.query.filter_by(job_id=job_id).delete()
                     notification = Notifications(f"Job: {job_id} was Deleted!",
                                                  f'Job with id: {job_id} was successfully deleted from the database')
                     db.session.add(notification)
@@ -490,7 +503,10 @@ def abandon_job(job_id):
         return json_return
 
     # Kill the process id
-    job = Job.query.get(int(job_id))
+    job = db.session.get(Job, int(job_id))
+    if job is None:
+        json_return['Error'] = f"Job {job_id} not found"
+        return json_return
     job.status = JobState.FAILURE.value
     try:
         terminate_process(job.pid)
@@ -607,11 +623,5 @@ def get_notify_timeout(notify_timeout):
 
 def restart_ui():
     app.logger.debug("Arm ui shutdown....")
-    shutdown_code = subprocess.check_output(
-        "pkill python3",
-        shell=True
-    ).decode("utf-8")
-    # Nothing should work past here as the ui will die after running code above
-    app.logger.debug(f"Arm ui shutdown ran into a problem... exit code: {shutdown_code}")
-    return_json = {'success': False, 'error': f"Shutting down A.R.M UI....exit code: {shutdown_code}"}
-    return return_json
+    os.kill(os.getpid(), signal.SIGTERM)
+    return {'success': True, 'message': 'Shutting down A.R.M UI...'}

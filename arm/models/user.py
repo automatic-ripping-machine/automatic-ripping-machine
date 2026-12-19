@@ -1,16 +1,21 @@
-from flask_login import UserMixin
+from __future__ import annotations
 
-from arm.ui import db
+from sqlalchemy import Column, Integer, String
+
+from arm.db import Base
 
 
-class User(db.Model, UserMixin):
+class User(Base):
     """
     Class to hold admin users
     """
-    user_id = db.Column(db.Integer, index=True, primary_key=True)
-    email = db.Column(db.String(64))
-    password = db.Column(db.String(128))
-    hash = db.Column(db.String(256))
+
+    __tablename__ = "user"
+
+    user_id = Column(Integer, index=True, primary_key=True)
+    email = Column(String(64))
+    password = Column(String(128))
+    hash = Column(String(256))
 
     def __init__(self, email=None, password=None, hashed=None):
         self.email = email
@@ -24,6 +29,21 @@ class User(db.Model, UserMixin):
     def __str__(self):
         """Returns a string of the object"""
         return self.__class__.__name__ + ": " + self.email
+
+    @property
+    def is_authenticated(self) -> bool:
+        """Return True for authenticated user instances."""
+        return True
+
+    @property
+    def is_active(self) -> bool:
+        """Return True for active user instances."""
+        return True
+
+    @property
+    def is_anonymous(self) -> bool:
+        """Return False for non-anonymous user instances."""
+        return False
 
     def get_id(self):
         """ Return users id """
