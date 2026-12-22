@@ -165,7 +165,7 @@ def check_hw_transcode_support():
             app.logger.info("Intel QuickSync supported!")
             hw_support_status["intel"] = True
         # AMD VCN
-        if re.search(r'vcn:\sis(.*?)available\son', str(hand_brake_output)):
+        if re.search(r'\bvcn:\s+is\s+available\b', str(hand_brake_output)):
             app.logger.info("AMD VCN supported!")
             hw_support_status["amd"] = True
         app.logger.info("Handbrake call successful")
