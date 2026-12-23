@@ -1,10 +1,13 @@
 """Ripped files must not be deleted when they could not be moved to the completed folder."""
+import json
+import shlex
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 import arm.config.config as cfg
-from arm.ripper import arm_ripper, utils
+from arm.ripper import arm_ripper, ffmpeg, handbrake, utils
 
 
 class _Tracks(list):
@@ -15,6 +18,9 @@ class _Tracks(list):
 
     def count(self):
         return len(self)
+
+    def first(self):
+        return self[0] if self else None
 
 
 def _set_attrs(values, job):
@@ -156,6 +162,91 @@ def test_movie_keeps_failed_source_and_attempts_later_tracks(series_job):
     assert (raw_dir / "title_t00.mkv").read_bytes() == b"ripped title"
     assert destination.read_bytes() == b"other disc"
     assert (movie_dir / "extras" / "bonus.mkv").read_bytes() == b"bonus title"
+
+
+@pytest.fixture(params=["HandBrake", "FFmpeg"])
+def dvd_job(series_job, request, monkeypatch):
+    """A DVD movie encoded straight from the drive: a 01:58:10 film, a 00:26:37 bonus and a 00:01:44 clip"""
+    job, raw_dir, _final_dir = series_job
+    job.job_id = 1
+    job.video_type = "movie"
+    job.disctype = "dvd"
+    job.devpath = str(raw_dir.parent / "no_drive")
+    job.no_of_titles = 3
+    job.errors = None
+    job.pretty_table = lambda: ""
+    job.tracks.clear()
+    vars(job.config).update(SKIP_TRANSCODE=False, MAINFEATURE=True, MINLENGTH="600",
+                            USE_FFMPEG=request.param == "FFmpeg", HB_ARGS_DVD="", HB_PRESET_DVD="")
+    for key, value in {"DEST_EXT": "mkv", "MINLENGTH": "600", "MAXLENGTH": "99999"}.items():
+        monkeypatch.setitem(cfg.arm_config, key, value)
+    monkeypatch.setattr(utils, "database_adder", job.tracks.append)
+
+    def encode(output):
+        Path(output).parent.mkdir(parents=True, exist_ok=True)
+        Path(output).write_bytes(b"encoded title")
+
+    job.encode = encode
+    scan = ["+ title 1:", "  + Main Feature", "  + duration: 01:58:10",
+            "+ title 2:", "  + duration: 00:26:37", "+ title 3:", "  + duration: 00:01:44"]
+    monkeypatch.setattr(handbrake, "handbrake_sleep_check", lambda _job: None)
+    monkeypatch.setattr(handbrake, "handbrake_char_encoding", lambda _cmd: scan)
+    monkeypatch.setattr(handbrake, "run_handbrake_command",
+                        lambda cmd, *_args: job.encode(shlex.split(cmd)[shlex.split(cmd).index("-o") + 1]))
+    streams = [{"codec_type": "video", "duration": seconds} for seconds in (7090, 1597, 104)]
+    monkeypatch.setattr(ffmpeg, "ffmpeg_sleep_check", lambda _job: None)
+    monkeypatch.setattr(ffmpeg, "probe_source", lambda _path: json.dumps({"streams": streams}))
+    monkeypatch.setattr(ffmpeg, "run_transcode_cmd", lambda _src, output, _job: job.encode(output))
+    transcode_dir = Path(job.config.TRANSCODE_PATH) / "movies" / "Show (2020)"
+    return job, transcode_dir, Path(job.config.COMPLETED_PATH) / "movies" / "Show (2020)"
+
+
+def test_main_feature_is_moved_when_other_titles_exceed_minlength(dvd_job):
+    """Titles that were scanned but not encoded have no file to wait for (#1941)"""
+    job, transcode_dir, final_dir = dvd_job
+
+    arm_ripper.rip_visual_media(False, job, "job.log", 0)
+
+    assert [track.track_number for track in job.tracks if track.ripped] == ["1"]
+    assert [path.name for path in final_dir.rglob("*.*")] == ["Show (2020).mkv"]
+    assert not transcode_dir.exists()
+
+
+def test_title_over_maxlength_does_not_block_encoded_titles(dvd_job, monkeypatch):
+    job, transcode_dir, final_dir = dvd_job
+    job.video_type = "series"
+    monkeypatch.setitem(cfg.arm_config, "MAXLENGTH", "3600")
+
+    arm_ripper.rip_visual_media(False, job, "job.log", 0)
+
+    assert [track.filename for track in job.tracks if track.ripped] == ["title_2.mkv"]
+    series_dir = final_dir.parent.parent / "tv" / "Show (2020)"
+    assert (series_dir / "title_2.mkv").read_bytes() == b"encoded title"
+    assert not (transcode_dir.parent.parent / "tv" / "Show (2020)").exists()
+
+
+@pytest.mark.parametrize("seconds, ripped", [(601, True), (599, False)])
+def test_makemkv_titles_over_minlength_count_as_ripped(monkeypatch, seconds, ripped):
+    """Nothing marks MakeMKV titles after the rip, so put_track has to"""
+    tracks = []
+    monkeypatch.setattr(utils, "database_adder", tracks.append)
+    job = SimpleNamespace(job_id=1, title="Show", config=SimpleNamespace(MINLENGTH="600"))
+
+    utils.put_track(job, "0", seconds, "16:9", "23.976", False, "MakeMKV", "title_t00.mkv")
+
+    assert tracks[0].ripped is ripped
+
+
+def test_missing_main_feature_file_keeps_transcode_folder_and_fails(dvd_job):
+    job, transcode_dir, final_dir = dvd_job
+    encode = job.encode
+    job.encode = lambda output: encode(Path(output).with_name("unexpected.mkv"))
+
+    with pytest.raises(utils.RipperException, match="could not be moved"):
+        arm_ripper.rip_visual_media(False, job, "job.log", 0)
+
+    assert (transcode_dir / "unexpected.mkv").read_bytes() == b"encoded title"
+    assert not (final_dir / "Show (2020).mkv").exists()
 
 
 @pytest.fixture
