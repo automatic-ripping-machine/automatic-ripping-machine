@@ -644,7 +644,9 @@ def put_track(job, t_no, seconds, aspect, fps, mainfeature, source, filename="",
         chapters=chapters,
         filesize=filesize
     )
-    job_track.ripped = (seconds > int(job.config.MINLENGTH))
+    # HandBrake and FFmpeg mark a track as ripped once it is encoded; the scan also lists titles they skip.
+    # The other sources don't report back per track, so assume everything over MINLENGTH gets ripped.
+    job_track.ripped = source not in ("HandBrake", "FFmpeg") and seconds > int(job.config.MINLENGTH)
     database_adder(job_track)
 
 
