@@ -84,6 +84,15 @@ class JobState(str, enum.Enum):
     TRANSCODE_WAITING = "waiting_transcode"
 
 
+# Written to Job.last_step by the ripper, only a job that failed in TRANSCODE can be resumed
+class JobStep(str, enum.Enum):
+    """Pipeline steps recorded in Job.last_step so a failed job can be resumed."""
+
+    RIP = "rip"
+    TRANSCODE = "transcode"
+    FINALIZE = "finalize"
+
+
 JOB_STATUS_FINISHED = {
     JobState.SUCCESS,
     JobState.FAILURE,
@@ -151,6 +160,13 @@ class Job(db.Model):
     is_iso = db.Column(db.Boolean)
     manual_start = db.Column(db.Boolean)
     manual_mode = db.Column(db.Boolean)
+    last_step = db.Column(db.String(20))
+    """Pipeline step the ripper last entered (rip/transcode/finalize), cleared on success.
+    On a failed job this is the step that failed, which is what 'resume' restarts from."""
+    # Folders of the MakeMKV rip and of the partial transcode output, kept so a failed transcode can
+    # be resumed. job.stage can't rebuild them, the UI overwrites it with progress text.
+    raw_path = db.Column(db.String(256))
+    transcode_path = db.Column(db.String(256))
     tracks = db.relationship('Track', backref='job', lazy='dynamic')
     config = db.relationship('Config', uselist=False, backref="job")
 

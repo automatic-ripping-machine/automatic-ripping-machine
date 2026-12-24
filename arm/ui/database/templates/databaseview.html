@@ -184,6 +184,15 @@
                                                         data-href="json?mode=fixperms&job={{ job.job_id }}">Fix
                                                     Permissions
                                                 </button>
+                                                {# Only jobs that failed while transcoding can be resumed from their raw rip #}
+                                                {% if job.status == 'fail' and job.last_step == 'transcode' and job.raw_path %}
+                                                <button type="button" class="btn btn-primary" data-toggle="modal"
+                                                        data-target="#exampleModal" data-type="resume"
+                                                        data-jobid="{{ job.job_id }}"
+                                                        data-href="json?job={{ job.job_id }}&mode=restart_transcode">Resume
+                                                    Transcode
+                                                </button>
+                                                {% endif %}
 
                                             </div>
                                         </div>

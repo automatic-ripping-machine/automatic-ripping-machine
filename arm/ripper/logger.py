@@ -64,6 +64,19 @@ def setup_job_log(job):
     return log_full
 
 
+def reopen_job_log(job):
+    """
+    Continue logging to the job's existing logfile (appends) - used when resuming a job\n
+    Returns the full logfile path, like setup_job_log
+    """
+    logger = logging.getLogger()
+    for handler in logger.handlers:
+        if isinstance(handler, logging.FileHandler):
+            logger.removeHandler(handler)
+    logger.addHandler(_create_file_handler(job.logfile))
+    return os.path.join(cfg.arm_config['LOGPATH'], job.logfile)
+
+
 def clean_up_logs(logpath, loglife):
     """
     Delete all log files older than {loglife} days\n
