@@ -135,26 +135,25 @@ def process_makemkv_logfile(job, job_results):
     batch_index = read_log_line(batch_log_path)
     # Correctly get last entry for progress bar
 
-    job_progress_status = find_last_regex_match(r"PRGV:(\d{3,}),(\d+),(\d{3,})", lines)
+    job_progress_status = find_last_regex_match(r"PRGV:(\d+),(\d+),(\d+)", lines)
     job_stage_index = find_last_regex_match(r"PRGC:(\d+),(\d+),\"([\w -]{2,})\"", lines)
-    job_batch_info = find_last_regex_match(r"BINF:(\d{10}),(\d+),(\d+),(\d+)", batch_index)
+    job_batch_info = find_last_regex_match(r"^BINF:(\d{10}),(\d+),(\d+),(\d+)\s*$", batch_index)
 
     if job_progress_status is not None:
         app.logger.debug(f"job_progress_status: {job_progress_status}")
-        job.progress = job_results['progress'] = \
-            f"{percentage(job_progress_status.group(1), job_progress_status.group(3)):.2f}"
-        job.progress_round = percentage(job_progress_status.group(1),
-                                        job_progress_status.group(3))
-        # The ETA calc needs the batch-info (BINF) file, but that file is only
-        # written further down, in the `job_stage_index` block. On the first
-        # poll for a job it does not exist yet, so `job_batch_info` is None and
-        # `job_batch_info.group(1)` raises
-        # "'NoneType' object has no attribute 'group'", which 500s the whole
-        # /json endpoint and leaves the Active Rips card blank. Because the
-        # crash happens *before* the code that creates the BINF file, it never
-        # bootstraps and stays broken for the entire rip. Guard it (and the
-        # divide-by-zero when progress is still 0) and report an Unknown ETA
-        # until the batch info is available.
+        # MakeMKV reports PRGV as current,total,max. The first value is the
+        # current sub-operation and can reset; the second value is progress for
+        # the whole job.
+        if int(job_progress_status.group(3)) > 0:
+            job_progress = percentage(job_progress_status.group(2), job_progress_status.group(3))
+        else:
+            job_progress = 0
+        job.progress = job_results['progress'] = f"{job_progress:.2f}"
+        job.progress_round = job_progress
+        # The ETA calc needs the batch-info (BINF) sidecar. It can be missing
+        # for jobs started before the ripper wrote one, or if the sidecar is
+        # malformed. Guard it (and the divide-by-zero when progress is still 0)
+        # and report an Unknown ETA until usable batch info is available.
         if job_batch_info is not None and float(job.progress) > 0:
             job_start_time = int(job_batch_info.group(1))
             current_time = int(time())
@@ -175,26 +174,29 @@ def process_makemkv_logfile(job, job_results):
         job.eta = "Unknown"
 
     if job_stage_index is not None:
-        try:
-            if job_batch_info.group(4) != job_stage_index.group(1):
-                app.logger.debug(f"Appending new batch position info for job {job.job_id}: "
-                                 f"BINF:{int(time())},"
-                                 f"{job_batch_info.group(2)},"
-                                 f"{job_batch_info.group(3)},"
-                                 f"{job_stage_index.group(1)}"
-                                 )
-                with open(batch_log_path, 'a') as f:
-                    f.write(f"\nBINF:{int(time())},"
-                            f"{job_batch_info.group(2)},"
-                            f"{job_batch_info.group(3)},"
-                            f"{job_stage_index.group(1)}"
-                            )
-            app.logger.debug(f"job_stage_index: {job_stage_index}")
-            current_index = f"Track {job_batch_info.group(2)}/{job_batch_info.group(3)}<br>{job_stage_index.group(3)}"
-            job.stage = job_results['stage'] = current_index
-            db.session.commit()
-        except Exception as error:
-            job.stage = f"Unknown -  {error}"
+        stage_name = job_stage_index.group(3)
+        current_index = stage_name
+        if job_batch_info is not None:
+            try:
+                if job_batch_info.group(4) != job_stage_index.group(1):
+                    app.logger.debug(f"Appending new batch position info for job {job.job_id}: "
+                                     f"BINF:{int(time())},"
+                                     f"{job_batch_info.group(2)},"
+                                     f"{job_batch_info.group(3)},"
+                                     f"{job_stage_index.group(1)}"
+                                     )
+                    with open(batch_log_path, 'a') as f:
+                        f.write(f"\nBINF:{int(time())},"
+                                f"{job_batch_info.group(2)},"
+                                f"{job_batch_info.group(3)},"
+                                f"{job_stage_index.group(1)}"
+                                )
+                app.logger.debug(f"job_stage_index: {job_stage_index}")
+                current_index = f"Track {job_batch_info.group(2)}/{job_batch_info.group(3)}<br>{stage_name}"
+            except OSError as error:
+                app.logger.debug(f"Problem processing batch position info for job {job.job_id}: {error}")
+        job.stage = job_results['stage'] = current_index
+        db.session.commit()
 
     return job_results
 
