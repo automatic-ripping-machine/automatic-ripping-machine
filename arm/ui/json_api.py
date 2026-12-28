@@ -179,14 +179,16 @@ def process_makemkv_logfile(job, job_results):
         if job_batch_info is not None:
             try:
                 if job_batch_info.group(4) != job_stage_index.group(1):
+                    # This row only records the PRGC transition. Keep the start
+                    # time of the current MakeMKV invocation as the ETA basis.
                     app.logger.debug(f"Appending new batch position info for job {job.job_id}: "
-                                     f"BINF:{int(time())},"
+                                     f"BINF:{job_batch_info.group(1)},"
                                      f"{job_batch_info.group(2)},"
                                      f"{job_batch_info.group(3)},"
                                      f"{job_stage_index.group(1)}"
                                      )
                     with open(batch_log_path, 'a') as f:
-                        f.write(f"\nBINF:{int(time())},"
+                        f.write(f"\nBINF:{job_batch_info.group(1)},"
                                 f"{job_batch_info.group(2)},"
                                 f"{job_batch_info.group(3)},"
                                 f"{job_stage_index.group(1)}"

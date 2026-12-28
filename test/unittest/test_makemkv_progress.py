@@ -86,6 +86,25 @@ class TestMakeMKVProgressParsing(unittest.TestCase):
             results = self._process(logpath, job)
         self.assertEqual(results["stage"], "Track 2/5<br>Copying files")
 
+    def test_batch_update_preserves_start_time_and_keeps_eta_computable(self):
+        job = _job()
+        with tempfile.TemporaryDirectory() as logpath:
+            _write_progress_log(logpath, job.job_id, [
+                'PRGC:42,0,"Copying files"',
+                "PRGV:0,32768,65536",
+            ])
+            _write_batch_info(logpath, job.job_id, "BINF:1700000000,1,1,0000")
+            with patch.object(json_api, "time", return_value=1700000030):
+                self._process(logpath, job)
+            batch_path = os.path.join(logpath, "progress", f"{job.job_id}.log.batchinfo")
+            with open(batch_path, encoding="utf-8") as batch_info:
+                lines = batch_info.read().splitlines()
+        self.assertEqual(lines, [
+            "BINF:1700000000,1,1,0000",
+            "BINF:1700000000,1,1,42",
+        ])
+        self.assertEqual(job.eta, "00h00m30s")
+
 
 class TestMakeMKVBatchInfoCreation(unittest.TestCase):
     def _job(self, logpath):
