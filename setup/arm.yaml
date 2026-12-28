@@ -89,6 +89,10 @@ MAX_CONCURRENT_TRANSCODES: 0
 # Set to 0 to disable
 MAX_CONCURRENT_MAKEMKVINFO: 0
 
+# Use redumper on PATH for DVD/Blu-ray data discs (requires the matching /dev/sgN).
+# Defaults to dd; falls back to dd if redumper or the SCSI device is unavailable.
+USE_REDUMPER: false
+
 # Additional parameters for dd. e.g. "conv=noerror,sync" for ignoring read errors
 # "status=progress" to log progress
 DATA_RIP_PARAMETERS: ""
