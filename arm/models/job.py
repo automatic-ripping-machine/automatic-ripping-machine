@@ -193,6 +193,8 @@ class Job(db.Model):
         """Parse udev for properties of current disc"""
         context = pyudev.Context()
         device = pyudev.Devices.from_device_file(context, self.devpath)
+        # get_disc_type() can later classify both optical formats as data.
+        self.is_dvd_or_bd = any(device.get(key) == '1' for key in ('ID_CDROM_MEDIA_DVD', 'ID_CDROM_MEDIA_BD'))
         self.disctype = "unknown"
 
         for key, value in device.items():

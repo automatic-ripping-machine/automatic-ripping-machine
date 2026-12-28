@@ -1,9 +1,13 @@
 """Ripped files must not be deleted when they could not be moved to the completed folder."""
+from pathlib import Path
+import subprocess
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import pytest
 
 import arm.config.config as cfg
+import arm.models.job as job_module
 from arm.ripper import arm_ripper, utils
 
 
@@ -166,16 +170,26 @@ def data_job(tmp_path, monkeypatch):
     job = SimpleNamespace(label="DATA", video_type="unknown", devpath="/dev/sr0", logfile="job.log",
                           config=config, status="active", errors=None)
     monkeypatch.setitem(cfg.arm_config, "DATA_RIP_PARAMETERS", "")
+    monkeypatch.setitem(cfg.arm_config, 'USE_REDUMPER', False)
     monkeypatch.setattr(utils, "database_updater", _set_attrs)
 
-    def fake_dd(cmd, shell):
-        part_file = cmd.split('of="', 1)[1].split('"', 1)[0]
-        with open(part_file, "wb") as image:
-            image.write(b"new image")
-        return b""
+    def fake_dd(cmd, *, stdout, stderr, check):
+        assert cmd[:2] == ['dd', 'if=/dev/sr0']
+        assert cmd[2].startswith('of=')
+        Path(cmd[2][3:]).write_bytes(b'new image')
 
-    monkeypatch.setattr(utils.subprocess, "check_output", fake_dd)
+    monkeypatch.setattr(utils.subprocess, 'run', Mock(side_effect=fake_dd))
     return job, tmp_path / "completed" / "unidentified"
+
+
+def _write_redumper_output(cmd, iso_contents=b'redumper image', write_iso=True, **kwargs):
+    options = dict(argument.split('=', 1) for argument in cmd if argument.startswith('--image-'))
+    output_dir = Path(options['--image-path'])
+    label = options['--image-name']
+    (output_dir / f'{label}.log').write_bytes(b'redumper log')
+    (output_dir / f'{label}.state').write_bytes(b'redumper state')
+    if write_iso:
+        (output_dir / f'{label}.iso').write_bytes(iso_contents)
 
 
 def test_data_disc_same_label_gets_unique_name(data_job, tmp_path):
@@ -201,3 +215,125 @@ def test_data_disc_failed_move_keeps_image_and_fails(data_job, tmp_path, monkeyp
 
     assert job.status == "fail"
     assert (tmp_path / "raw" / "DATA" / "DATA.part").read_bytes() == b"new image"
+
+
+@pytest.mark.parametrize('kind', ['disabled', 'cd', 'missing_binary', 'missing_sg', 'inaccessible_sg', 'quoted_false'])
+def test_data_falls_back_to_dd(data_job, monkeypatch, kind):
+    job, completed = data_job
+    monkeypatch.setitem(cfg.arm_config, 'DATA_RIP_PARAMETERS', 'bs=1M conv=noerror,sync')
+    if kind != 'disabled':
+        monkeypatch.setitem(cfg.arm_config, 'USE_REDUMPER', True)
+    if kind == 'quoted_false':
+        monkeypatch.setitem(cfg.arm_config, 'USE_REDUMPER', 'false')
+    job.is_dvd_or_bd = kind != 'cd'
+    redumper_path = None if kind == 'missing_binary' else '/bin/redumper'
+    monkeypatch.setattr(utils.shutil, 'which', lambda _name: redumper_path)
+    entries = [] if kind == 'missing_sg' else [Path('sg3')]
+    with patch.object(Path, 'glob', return_value=entries), \
+            patch.object(utils.os, 'access', return_value=kind != 'inaccessible_sg'):
+        assert utils.rip_data(job) is True
+
+    run = utils.subprocess.run
+    assert run.call_count == 1
+    assert run.call_args.args[0][3:] == ['bs=1M', 'conv=noerror,sync']
+    assert (completed / 'DATA' / 'DATA.iso').read_bytes() == b'new image'
+
+
+@pytest.mark.parametrize('media', ['ID_CDROM_MEDIA_DVD', 'ID_CDROM_MEDIA_BD'])
+def test_redumper_data_disc(data_job, tmp_path, monkeypatch, media):
+    job, completed = data_job
+    label = 'Game $(test); A'
+    devices = SimpleNamespace(from_device_file=lambda _context, _path: {media: '1', 'ID_FS_LABEL': label})
+    monkeypatch.setattr(job_module.pyudev, 'Context', lambda: object())
+    monkeypatch.setattr(job_module.pyudev, 'Devices', devices)
+    job_module.Job.parse_udev(job)
+    mountpoint = tmp_path / 'mount'
+    mountpoint.mkdir()
+    job.mountpoint = str(mountpoint)
+    job_module.Job.get_disc_type(job, False)
+    assert job.disctype == 'data'
+    assert job.is_dvd_or_bd is True
+
+    monkeypatch.setitem(cfg.arm_config, 'USE_REDUMPER', True)
+    monkeypatch.setattr(utils.shutil, 'which', lambda _name: '/bin/redumper')
+    utils.subprocess.run.side_effect = _write_redumper_output
+    with patch.object(Path, 'glob', autospec=True, return_value=[Path('sg3')]) as glob, \
+            patch.object(utils.os, 'access', return_value=True) as access:
+        assert utils.rip_data(job) is True
+    glob.assert_called_once_with(Path('/sys/class/block/sr0/device/scsi_generic'), 'sg[0-9]*')
+    access.assert_any_call(Path('/dev/sg3'), utils.os.R_OK | utils.os.W_OK)
+
+    raw_dir = tmp_path / 'raw' / label
+    expected_cmd = [
+        'redumper', 'disc', f'--drive={str(Path("/dev/sg3"))}', '--retries=3',
+        f'--image-path={raw_dir}', f'--image-name={label}',
+    ]
+    run = utils.subprocess.run
+    assert run.call_count == 1
+    assert run.call_args.args[0] == expected_cmd
+    assert run.call_args.kwargs['check'] is True
+    assert run.call_args.kwargs['stderr'] is subprocess.STDOUT
+    assert 'shell' not in run.call_args.kwargs
+    final_dir = completed / label
+    assert (final_dir / f'{label}.iso').read_bytes() == b'redumper image'
+    assert (final_dir / f'{label}.log').read_bytes() == b'redumper log'
+    assert (final_dir / f'{label}.state').read_bytes() == b'redumper state'
+    assert not raw_dir.exists()
+
+
+@pytest.mark.parametrize('kind', ['nonzero', 'empty', 'missing', 'move'])
+def test_redumper_failure_keeps_raw(data_job, tmp_path, monkeypatch, kind):
+    job, _completed = data_job
+    job.is_dvd_or_bd = True
+    monkeypatch.setitem(cfg.arm_config, 'USE_REDUMPER', True)
+    monkeypatch.setattr(utils, '_redumper_drive', lambda _job: '/dev/sg3')
+
+    def fake_redumper(cmd, *, stdout, stderr, check):
+        _write_redumper_output(cmd, iso_contents=b'' if kind == 'empty' else b'partial image',
+                               write_iso=kind != 'missing')
+        if kind == 'nonzero':
+            raise subprocess.CalledProcessError(1, cmd)
+
+    utils.subprocess.run.side_effect = fake_redumper
+    if kind == 'move':
+        monkeypatch.setattr(utils, 'move_files_main', lambda *_args: False)
+
+    assert utils.rip_data(job) is False
+
+    assert job.status == 'fail'
+    assert utils.subprocess.run.call_count == 1
+    raw_dir = tmp_path / 'raw' / 'DATA'
+    assert (raw_dir / 'DATA.log').read_bytes() == b'redumper log'
+    iso = raw_dir / 'DATA.iso'
+    if kind == 'missing':
+        assert not iso.exists()
+    elif kind == 'empty':
+        assert iso.read_bytes() == b''
+    else:
+        assert iso.read_bytes() == b'partial image'
+    assert not list((tmp_path / 'completed').glob('**/DATA.iso'))
+
+
+def test_data_label_path_escape_falls_back_to_safe_name(data_job, tmp_path):
+    job, completed = data_job
+    job.label = '../escape'
+
+    assert utils.rip_data(job) is True
+
+    assert job.label == 'data-disc'
+    assert (completed / 'data-disc' / 'data-disc.iso').read_bytes() == b'new image'
+    assert not (tmp_path / 'escape').exists()
+
+
+def test_failed_dd_removes_partial_image(data_job, tmp_path):
+    job, completed = data_job
+
+    def fail(cmd, **kwargs):
+        Path(cmd[2][3:]).write_bytes(b'partial')
+        raise subprocess.CalledProcessError(1, cmd)
+
+    utils.subprocess.run.side_effect = fail
+    assert utils.rip_data(job) is False
+    assert job.status == 'fail'
+    assert not (tmp_path / 'raw' / 'DATA').exists()
+    assert not (completed / 'DATA' / 'DATA.iso').exists()

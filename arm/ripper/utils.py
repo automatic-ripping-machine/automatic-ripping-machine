@@ -8,6 +8,7 @@ import shutil
 import time
 import random
 import re
+import shlex
 from logging import Logger
 from pathlib import Path, PurePath
 from math import ceil
@@ -498,62 +499,87 @@ def rip_music(job, logfile):
     return False
 
 
-def rip_data(job):
-    """
-    Rip data disc using dd on the command line\n
-    :param job: Current job
-    :return: True/False for success/fail
-    """
-    success = False
-    if job.label == "" or job.label is None:
-        job.label = "data-disc"
-    # get filesystem in order
-    raw_path = os.path.join(job.config.RAW_PATH, str(job.label))
-    final_path = os.path.join(job.config.COMPLETED_PATH, convert_job_type(job.video_type))
-    final_file_name = str(job.label)
+def _allocate_directory(parent, name):
+    """Create a fresh directory below parent, adding a timestamp if the name is taken."""
+    path = Path(parent) / name
+    if not make_dir(path):
+        path = path.with_name(f'{name}_{time.time_ns()}')
+        make_dir(path, False)
+    return path
 
-    if (make_dir(raw_path)) is False:
-        random_time = str(round(time.time() * 100))
-        raw_path = os.path.join(job.config.RAW_PATH, str(job.label) + "_" + random_time)
-        final_file_name = f"{job.label}_{random_time}"
-        make_dir(raw_path, False)
 
-    final_path = os.path.join(final_path, final_file_name)
-    full_final_file = os.path.join(final_path, f"{str(job.label)}.iso")
-    if os.path.isfile(full_final_file):
-        # A disc with the same label was ripped before - use a new folder rather than skip the move
-        final_path = f"{final_path}_{round(time.time() * 100)}"
-        full_final_file = os.path.join(final_path, f"{str(job.label)}.iso")
-    incomplete_filename = os.path.join(raw_path, str(job.label) + ".part")
-    make_dir(final_path)
-    logging.info(f"Ripping data disc to: {incomplete_filename}")
-    # Added from pull 366
-    cmd = f'dd if="{job.devpath}" of="{incomplete_filename}" {cfg.arm_config["DATA_RIP_PARAMETERS"]} 2>> ' \
-          f'{os.path.join(job.config.LOGPATH, job.logfile)}'
-    logging.debug(f"Sending command: {cmd}")
+def _remove_empty_raw_path(raw_path, part_file=None):
+    """Remove an optional failed dd image and the empty staging directory."""
     try:
-        subprocess.check_output(cmd, shell=True).decode("utf-8")
-        logging.info(f"Moving data-disc from '{incomplete_filename}' to '{full_final_file}'")
-        if not move_files_main(incomplete_filename, full_final_file, final_path):
-            # Don't remove raw_path below, the image there is the only copy
-            err = f"Data image could not be moved to '{full_final_file}'. It was kept at '{incomplete_filename}'"
-            logging.error(err)
-            database_updater({"status": JobState.FAILURE.value, "errors": err}, job)
-            return False
-        logging.info("Data rip call successful")
-        success = True
-    except subprocess.CalledProcessError as dd_error:
-        err = f"Data rip failed with code: {dd_error.returncode}({dd_error.output})"
-        logging.error(err)
-        os.unlink(incomplete_filename)
-        args = {"status": JobState.FAILURE.value, "errors": err}
-        database_updater(args, job)
-    try:
-        logging.info(f"Trying to remove raw_path: '{raw_path}'")
-        shutil.rmtree(raw_path)
+        if part_file is not None:
+            part_file.unlink(missing_ok=True)
+        raw_path.rmdir()
     except OSError as error:
-        logging.error(f"Error: {error.filename} - {error.strerror}.")
-    return success
+        logging.warning('Could not remove %s: %s', raw_path, error)
+
+
+def _redumper_drive(job):
+    """Resolve the generic SCSI node for this drive, never redumper's first ready drive."""
+    if cfg.arm_config.get('USE_REDUMPER') is not True or not getattr(job, 'is_dvd_or_bd', False):
+        return None
+    if not shutil.which('redumper'):
+        logging.warning('redumper not found on PATH; using dd')
+        return None
+    scsi = Path('/sys/class/block') / Path(job.devpath).name / 'device/scsi_generic'
+    for entry in scsi.glob('sg[0-9]*'):
+        drive = Path('/dev') / entry.name
+        if os.access(drive, os.R_OK | os.W_OK):
+            return str(drive)
+    logging.warning('No accessible generic SCSI device for %s; using dd', job.devpath)
+    return None
+
+
+def _dump_data(job, raw_path, drive):
+    """Run the selected imager, streaming its output to the ARM job log."""
+    if drive:
+        image = raw_path / f'{job.label}.iso'
+        cmd = ['redumper', 'disc', f'--drive={drive}', '--retries=3',
+               f'--image-path={raw_path}', f'--image-name={job.label}']
+    else:
+        image = raw_path / f'{job.label}.part'
+        cmd = ['dd', f'if={job.devpath}', f'of={image}', *shlex.split(cfg.arm_config['DATA_RIP_PARAMETERS'] or '')]
+    logging.info('Ripping data disc with %s to %s', cmd[0], image)
+    with (Path(job.config.LOGPATH) / job.logfile).open('ab') as log:
+        subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, check=True)
+    if not image.is_file() or not image.stat().st_size:
+        raise OSError(f'{cmd[0]} did not produce a non-empty image at {image}')
+    return image
+
+
+def rip_data(job):
+    """Rip a data disc and publish its sidecars before the finished ISO."""
+    if not job.label or job.label in ('.', '..') or '/' in job.label or '\\' in job.label:
+        job.label = 'data-disc'
+    raw_path = _allocate_directory(job.config.RAW_PATH, job.label)
+    drive = _redumper_drive(job)
+    try:
+        image = _dump_data(job, raw_path, drive)
+    except (OSError, subprocess.CalledProcessError, ValueError) as error:
+        err = f'Data rip failed: {error}'
+        if drive:
+            err += f'. Redumper output kept at {raw_path}'
+        else:
+            _remove_empty_raw_path(raw_path, raw_path / f'{job.label}.part')
+        logging.error(err)
+        database_updater({'status': JobState.FAILURE.value, 'errors': err}, job)
+        return False
+
+    final_path = _allocate_directory(Path(job.config.COMPLETED_PATH) / convert_job_type(job.video_type), raw_path.name)
+    artifacts = [path for path in raw_path.iterdir() if path != image]
+    for source in artifacts + [image]:
+        destination = final_path / (f'{job.label}.iso' if source == image else source.name)
+        if not move_files_main(str(source), str(destination), str(final_path)):
+            err = f'Data file could not be moved to {destination}. It was kept at {source}'
+            logging.error(err)
+            database_updater({'status': JobState.FAILURE.value, 'errors': err}, job)
+            return False
+    _remove_empty_raw_path(raw_path)
+    return True
 
 
 def set_permissions(directory_to_traverse):
