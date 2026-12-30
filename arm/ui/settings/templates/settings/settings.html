@@ -1,126 +1,76 @@
 {% extends "base.html" %}
 
+{% macro help_button(key, text) -%}
+    {%- if text -%}
+        <button type="button" class="icon-btn help-btn popovers" data-content="{{ text|replace('#', '\n')|trim }}"
+                title="{{ key }}" aria-label="About {{ key }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/></svg>
+        </button>
+    {%- else -%}<span></span>{%- endif -%}
+{%- endmacro %}
+
 {% block content %}
-    <script src="{{ url_for('static', filename='js/common.js') }}"></script>
-    <style>
-        .popover {
-            white-space: pre-line;
-        }
-
-        .popover-body {
-            white-space: pre-wrap;
-            font-weight: bold;
-        }
-
-        .popover-header {
-            background-color: #f2f2f2;
-            border-bottom: 1px solid #EBEBEB;
-            border-radius: 5px 5px 0 0;
-            font-size: 20px;
-            line-height: 18px;
-            margin: 0;
-            padding: 8px 14px;
-            font-weight: bold;
-            text-align: center;
-        }
-
-        div a label {
-            display: grid;
-            font-weight: bolder;
-            margin: 1rem;
-            font-size: 25px;
-        }
-    </style>
-    <!-- MESSAGES - We keep this here incase we need it later -->
-    <div class="alert alert-success d-none" role="alert" id="success">
-        <h4 class="alert-heading">Settings were saved successfully</h4>
-    </div>
-    <div class="alert alert-danger d-none" role="alert" id="fail">
-        <h4 class="alert-heading">There was an error saving settings</h4>
-    </div>
-    <!-- END MESSAGES - We keep this here incase we need it later -->
-    <div class="container" style="max-width: initial!important;">
-        <div class="row">
-            <div class="col">
-                <div class="jumbotron" style="padding-top: 1rem;">
-                    <!-- Nav Tabs -->
-                    <ul class="nav nav-tabs" id="myTab" role="tablist">
-                        <li class="nav-item" role="presentation">
-                            <a class="nav-link active" id="home-tab" data-toggle="tab" href="#home" role="tab"
-                               aria-controls="home" aria-selected="true">General Info</a>
-                        </li>
-                        <li class="nav-item" role="presentation">
-                            <a class="nav-link" id="system-tab" data-toggle="tab" href="#system" role="tab"
-                               aria-controls="system" aria-selected="false">System Info</a>
-                        </li>
-                        <li class="nav-item" role="presentation">
-                            <a class="nav-link" id="abcde-tab" data-toggle="tab" href="#abcde" role="tab"
-                               aria-controls="abcde" aria-selected="false">abcde Config</a>
-                        </li>
-                        <li class="nav-item" role="presentation">
-                            <a class="nav-link" id="settings-tab" data-toggle="tab" href="#settings" role="tab"
-                               aria-controls="settings" aria-selected="false">Ripper Settings</a>
-                        </li>
-                        <li class="nav-item" role="presentation">
-                            <a class="nav-link" id="uiSettingsTab-tab" data-toggle="tab" href="#uiSettingsTab"
-                               role="tab"
-                               aria-controls="uiSettingsTab" aria-selected="false">UI Settings</a>
-                        </li>
-                        <li class="nav-item" role="presentation">
-                            <a class="nav-link" id="apprise-tab" data-toggle="tab" href="#appriseTab"
-                               role="tab"
-                               aria-controls="appriseTab" aria-selected="false">Apprise config</a>
-                        </li>
-                        <li class="nav-item" role="presentation">
-                            <a class="nav-link" id="help-tab" data-toggle="tab" href="#help"
-                               role="tab"
-                               aria-controls="help" aria-selected="false">Help</a>
-                        </li>
-                    </ul>
-
-                    <!-- Tab Panes -->
-                    <div class="tab-content">
-                        <!-- General Info -->
-                        {% include 'settings/general.html' %}
-                        <!-- system information -->
-                        {% include 'settings/tab_sysinfo.html' %}
-                        <!-- abcde config -->
-                        {% include 'settings/abcde.html' %}
-                        <!-- Ripper settings -->
-                        {% include 'settings/ripper.html' %}
-                        <!-- UI settings -->
-                        {% include 'settings/ui.html' %}
-                        <!-- Apprise config -->
-                        {% include 'settings/apprise.html' %}
-                        <!-- Help config -->
-                        {% include 'settings/help.html' %}
-                    </div>
-                </div>
-            </div>
+    <div class="page-head">
+        <div>
+            <h1>Settings</h1>
+            <p class="lede">How ARM rips, names and notifies. Ripper settings are saved to arm.yaml and apply to the next disc.</p>
         </div>
     </div>
+
+    <ul class="nav nav-tabs" id="myTab" role="tablist">
+        {% for id, label in [
+            ('home', 'Overview'), ('drives', 'Drives'), ('system', 'System'), ('settings', 'Ripper'),
+            ('abcde', 'Music CDs'), ('appriseTab', 'Notifications'), ('uiSettingsTab', 'Interface'), ('help', 'Help')
+        ] %}
+            <li class="nav-item" role="presentation">
+                <a class="nav-link{{ ' active' if loop.first }}" id="{{ id }}-tab" data-toggle="tab" href="#{{ id }}" role="tab"
+                   aria-controls="{{ id }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ label }}</a>
+            </li>
+        {% endfor %}
+    </ul>
+
+    <div class="tab-content">
+        {% include 'settings/general.html' %}
+        <div class="tab-pane" id="drives" role="tabpanel" aria-labelledby="drives-tab">
+            {% include 'settings/drives.html' %}
+        </div>
+        {% include 'settings/tab_sysinfo.html' %}
+        {% include 'settings/ripper.html' %}
+        {% include 'settings/abcde.html' %}
+        {% include 'settings/apprise.html' %}
+        {% include 'settings/ui.html' %}
+        {% include 'settings/help.html' %}
     </div>
 {% endblock %}
-{% block footer %}{{ super() }}{% endblock %}
 {% block js %}
     {{ super() }}
-    <script type="application/javascript">
+    <script src="{{ url_for('static', filename='js/common.js') }}"></script>
+    <script>
         $(function () {
             let toastCount = 0;
+            const names = {"arm ripper settings": "Ripper", "arm ui settings": "Interface", "abcde config": "Music CD", "Apprise config": "Notification"};
 
             function sendSettings(formToSend, sendTo) {
+                const button = formToSend.find("[type=submit]");
+                button.prop("disabled", true);
                 $.ajax({
                     type: 'POST',
                     url: sendTo,
                     data: formToSend.serialize()
                 }).done(function (data) {
                     if (data.success === true) {
-                        console.log(data)
-                        var dt = new Date();
-                        var time = `${dt.getHours()}:${dt.getMinutes()}:${dt.getSeconds()}`;
-                        addToast("Saved Successfully", `Saved ${data.form} settings at ${time}`, toastCount);
-                        toastCount++;
+                        const dt = new Date();
+                        const time = `${dt.getHours()}:${String(dt.getMinutes()).padStart(2, "0")}`;
+                        addToast("Settings saved", `${names[data.form] || data.form} settings saved at ${time}`, `save${toastCount}`);
+                    } else {
+                        addToast("Settings not saved", "ARM rejected the change. Check the values and the ARM UI log.", `save${toastCount}`);
                     }
+                    toastCount++;
+                }).fail(function () {
+                    addToast("Settings not saved", "ARM did not answer. Check that the UI is still running.", `save${toastCount}`);
+                    toastCount++;
+                }).always(function () {
+                    button.prop("disabled", false);
                 });
             }
 
@@ -128,10 +78,10 @@
                 e.preventDefault();
                 sendSettings($("#uiSettings"), "/save_ui_settings");
             });
-            $("#settings").submit(function (e) {
+            $("#ripperSettings").submit(function (e) {
                 e.preventDefault();
                 sendSettings($("#ripperSettings"), "/save_settings");
-            })
+            });
             $("#abcdeSettings").submit(function (e) {
                 e.preventDefault();
                 sendSettings($("#abcdeSettings"), "/save_abcde_settings");
@@ -140,19 +90,40 @@
                 e.preventDefault();
                 sendSettings($("#appriseCfg"), "/save_apprise_cfg");
             });
-            $("#updateArm").submit(function (e) {
-                e.preventDefault();
-                sendSettings($("#updateArm"), "/update_arm")
-            })
-            $(".popovers").popover({
-                trigger: "hover",
+
+            $(".popovers").popover({trigger: "hover focus", placement: "left", container: "body"});
+
+            // Filter the ripper settings list
+            $("#settingFilter").on("input", function () {
+                const q = this.value.trim().toLowerCase();
+                let shown = 0;
+                $("#ripperSettings .setting-row").each(function () {
+                    const match = !q || this.getAttribute("data-key").includes(q) || (this.getAttribute("data-help") || "").includes(q);
+                    this.hidden = !match;
+                    if (match) { shown++; }
+                });
+                $("#settingFilterCount").text(q ? `${shown} match${shown === 1 ? "" : "es"}` : "");
             });
+
+            // Open the tab named in the address, and keep the address in step so reloads land on the same tab
+            const tabs = $('#myTab a[data-toggle="tab"]');
+            function showHashTab() {
+                const link = location.hash ? $(`#myTab a[href="${location.hash}"]`) : $();
+                if (link.length) {
+                    link.tab("show");
+                }
+            }
+            showHashTab();
+            window.addEventListener("hashchange", showHashTab);
+            tabs.on("shown.bs.tab", function (e) {
+                history.replaceState(null, "", e.target.getAttribute("href"));
+            });
+
             {% if form.errors %}
                 {% for k in form.errors %}
                     $("[name='{{k}}']").addClass("is-invalid");
                 {% endfor %}
             {% endif %}
-            activeTab("armsettings");
         });
     </script>
 {% endblock %}

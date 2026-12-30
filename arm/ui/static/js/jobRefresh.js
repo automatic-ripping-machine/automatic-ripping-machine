@@ -14,7 +14,6 @@ var activeJobs = [];
 $(document).ready(function () {
     pushChildServers();
     refreshJobs();
-    activeTab("home");
 
     $("#save-yes").bind("click", function () {
         console.log(hrrref);
@@ -26,8 +25,9 @@ $(document).ready(function () {
                 console.log(data.success);
                 console.log("#jobId" + activeJob);
                 if (data.success && data.mode === "abandon") {
-                    $("#id" + activeJob).remove();
-                    $("#message1 .alert-heading").html("Job was successfully abandoned");
+                    $("#jobId0_" + activeJob).remove();
+                    updateJobCount();
+                    $("#message1 .alert-heading").text("Job abandoned");
                     $(MODEL_ID).modal("toggle");
                     $("#message1").removeClass("d-none");
                     setTimeout(
@@ -55,68 +55,59 @@ $(document).ready(function () {
 
 /**
  * Function to update the current progress
+ * Rebuilds the progress section when it appears or disappears, otherwise
+ * moves the disc ring and readout in place so nothing flickers.
  * @param    {Class} job    current job
  * @param    {Class} oldJob    Copy of old job
  */
 function updateProgress(job, oldJob) {
-    const subProgressBar = `<div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" 
-                             aria-valuenow="${job.progress_round}" aria-valuemin="0" aria-valuemax="100" 
-                             style="width: ${job.progress_round}%">
-                             <small class="justify-content-center d-flex position-absolute w-100" style="color: black; z-index: 2;">
-                             ${job.progress}%
-                             </small></div></div>`;
-    const mainProgressBar = `<div id="jobId${job.job_id}_stage"><b>Stage: </b>${job.stage}</div>
-                             <div id="jobId${job.job_id}_progress" ><div class="progress">${subProgressBar}</div>
-                             <div id="jobId${job.job_id}_eta"><b>ETA: </b>${job.eta}</div>
-                             <div id="jobId${job.job_id}_cur_fps"><b>CUR FPS: </b>${job.cur_fps}</div>
-                             <div id="jobId${job.job_id}_avg_fps"><b>AVG FPS: </b>${job.avg_fps}</div>`;
-    const progressSection = $(`#jobId${job.job_id}_progress_section`);
-    const stage = $(`#jobId${job.job_id}_stage`);
-    const eta = $(`#jobId${job.job_id}_eta`);
-    const progressBarDiv = $(`#jobId${job.job_id}_progress`)
-    if (checkTranscodeStatus(job)) {
-        // Catch if the progress section is empty and populate it
-        if (progressSection[0].innerHTML === "" || !progressBarDiv.length) {
-            progressSection[0].innerHTML = mainProgressBar;
-        } else {
-            if (job.progress_round !== oldJob.progress_round || job.progress !== oldJob.progress) {
-                let el = progressBarDiv[0].querySelector('.progress-bar');
-                if (el) {
-                    el.style.width = `${job.progress_round}%`;
-                    el.setAttribute('aria-valuenow', job.progress_round);
-                    let small = el.querySelector('small');
-                    if (small) small.innerText = `${job.progress}%`;
-                } else {
-                    progressBarDiv[0].innerHTML = `<div class="progress">${subProgressBar}`;
-                }
-            }
-            updateContents(stage, job, "Stage", job.stage);
-            updateContents(eta, job, "ETA", job.eta);
-
-            const curFpsDiv = $(`#jobId${job.job_id}_cur_fps`);
-            const avgFpsDiv = $(`#jobId${job.job_id}_avg_fps`);
-
-            if (job.cur_fps === undefined || job.cur_fps === '-1') {
-                curFpsDiv.hide();
-            } else {
-                curFpsDiv.show();
-                updateContents(curFpsDiv, job, "CUR FPS", job.cur_fps);
-            }
-
-            if (job.avg_fps === undefined || job.avg_fps === '-1') {
-                avgFpsDiv.hide();
-            } else {
-                avgFpsDiv.show();
-                updateContents(avgFpsDiv, job, "AVG FPS", job.avg_fps);
-            }
+    const section = document.getElementById(`jobId${job.job_id}_progress_section`);
+    if (!section) {
+        return;
+    }
+    const fresh = progressSection(job);
+    const disc = document.getElementById(`jobId${job.job_id}_disc`);
+    const knownNow = hasValue(job.progress);
+    const knownBefore = disc && !disc.classList.contains("indeterminate");
+    if (fresh === "" || !disc || knownNow !== knownBefore || job.status !== oldJob.status) {
+        section.innerHTML = fresh;
+        return;
+    }
+    if (knownNow && (job.progress !== oldJob.progress || job.progress_round !== oldJob.progress_round)) {
+        const pct = Math.max(0, Math.min(100, parseFloat(job.progress)));
+        const burn = disc.querySelector(".disc-burn");
+        if (burn) {
+            burn.setAttribute("stroke-dashoffset", String(DISC_TRACK * (1 - pct / 100)));
         }
+        disc.setAttribute("aria-valuenow", String(pct));
+        disc.setAttribute("aria-label", `${Math.round(pct)} percent`);
+        disc.querySelector(".disc-label").textContent = `${Math.round(pct)}%`;
+    }
+    setText(`jobId${job.job_id}_stage`, stageText(job));
+    setText(`jobId${job.job_id}_eta`, etaText(job.eta));
+    const fps = document.getElementById(`jobId${job.job_id}_fps`);
+    if (fps) {
+        fps.innerHTML = fpsText(job);
+    }
+}
+
+/**
+ * Set an element's text only when it changed
+ * @param {String} id element id
+ * @param value new text
+ */
+function setText(id, value) {
+    const el = document.getElementById(id);
+    const text = hasValue(value) || value === "" ? String(value) : "Not set";
+    if (el && el.textContent !== text) {
+        el.textContent = text;
     }
 }
 
 /**
  * Checks if current job needs a stage/progress bar added
  * This is enabled for music discs to enable current ripping track in job.stage
- * @param job current job object
+ * @param job current job
  * @returns {boolean} True if job is transcoding or disc is an audio disc
  */
 function checkTranscodeStatus(job) {
@@ -140,20 +131,17 @@ function checkTranscodeStatus(job) {
  * Function to check and update the job values
  * @param {jQuery} item    Dom item to update
  * @param {Class} _job    Current job
- * @param {String} keyString    String that pairs with config item for display purposes
+ * @param {String} _keyString    kept for callers, the label lives in the markup now
  * @param itemContents    item of job class to update
  */
-function updateContents(item, _job, keyString, itemContents) {
+function updateContents(item, _job, _keyString, itemContents) {
     if (item[0] === undefined) {
-        console.log(item)
         return false;
     }
-    if (item[0].innerText.includes(itemContents)) {
-        //console.log("nothing to do - values are current")
-    } else {
-        item[0].innerHTML = `<b> ${keyString}: </b>${itemContents}`;
-        console.log(`${item[0].innerText} - <b>${keyString}: </b>${itemContents}`)
-        console.log(item[0].innerText.includes(itemContents))
+    const value = factValue(itemContents);
+    const text = hasValue(value) ? String(value) : "Not set";
+    if (item[0].textContent !== text) {
+        item[0].textContent = text;
     }
     return true;
 }
@@ -164,32 +152,34 @@ function updateContents(item, _job, keyString, itemContents) {
  * @param {Class} job     Fresh job pulled from api
  */
 function updateJobItem(oldJob, job) {
-    const cardHeader = $(`#jobId${job.job_id}_header`);
-    const posterUrl = $(`#jobId${job.job_id}_poster_url`);
-    const status = $(`#jobId${job.job_id}_status`);
-    // Update card header ( Title (Year) )
-    if (cardHeader[0].innerText !== `${job.title} (${job.year})`) {
-        cardHeader[0].innerText = `${job.title} (${job.year})`;
+    const card = document.getElementById(`jobId${job.job_id}`);
+    if (!card) {
+        return;
     }
-    // Update card poster image
-    if (job.poster_url !== posterUrl[0].src && job.poster_url !== "None" && job.poster_url !== "N/A") {
-        posterUrl[0].src = job.poster_url;
+    setText(`jobId${job.job_id}_header`, titleManual(job));
+    const poster = document.getElementById(`jobId${job.job_id}_poster_url`);
+    const src = posterSrc(job);
+    if (poster && poster.getAttribute("src") !== src) {
+        poster.setAttribute("src", src);
     }
-    // Update job status image
-    if (job.status !== status[0].title) {
-        status[0].src = `static/img/${job.status}.png`;
-        status[0].alt = job.status;
-        status[0].title = job.status;
+    if (job.status !== oldJob.status) {
+        card.setAttribute("data-status", job.status);
+        const pill = document.getElementById(`jobId${job.job_id}_status`);
+        if (pill) {
+            pill.setAttribute("data-status", job.status);
+            pill.setAttribute("title", job.status);
+            pill.textContent = statusLabel(job.status);
+        }
     }
-    // Go through and update job values as needed
-    updateContents($(`#jobId${job.job_id}_year`), job, "Year", job.year);
-    updateContents($(`#jobId${job.job_id}_devpath`), job, "Device", job.devpath);
+    updateContents($(`#jobId${job.job_id}_devpath`), job, "Drive", job.devpath);
     updateContents($(`#jobId${job.job_id}_video_type`), job, "Type", job.video_type);
     updateProgress(job, oldJob);
-    updateContents($(`#jobId${job.job_id}_RIPMETHOD`), job, "Rip Method", job.config.RIPMETHOD);
-    updateContents($(`#jobId${job.job_id}_MAINFEATURE`), job, "Main Feature", job.config.MAINFEATURE);
-    updateContents($(`#jobId${job.job_id}_MINLENGTH`), job, "Min Length", job.config.MINLENGTH);
-    updateContents($(`#jobId${job.job_id}_MAXLENGTH`), job, "Max Length", job.config.MAXLENGTH);
+    if (job.config && typeof job.config === "object") {
+        updateContents($(`#jobId${job.job_id}_RIPMETHOD`), job, "Rip Method", job.config.RIPMETHOD);
+        updateContents($(`#jobId${job.job_id}_MAINFEATURE`), job, "Main Feature", job.config.MAINFEATURE);
+        updateContents($(`#jobId${job.job_id}_MINLENGTH`), job, "Min Length", job.config.MINLENGTH);
+        updateContents($(`#jobId${job.job_id}_MAXLENGTH`), job, "Max Length", job.config.MAXLENGTH);
+    }
 }
 
 /**
@@ -217,7 +207,7 @@ function refreshJobsComplete() {
         }
     });
 
-    $("#joblist .col-md-4").sort(function (a, b) {
+    $("#joblist > .job").sort(function (a, b) {
         if (a.id === b.id) {
             return 0;
         }
@@ -227,6 +217,16 @@ function refreshJobsComplete() {
         elem.remove();
         $(elem).appendTo("#joblist");
     });
+    updateJobCount();
+}
+
+/**
+ * Show the empty state when nothing is ripping, and keep the count in the heading current
+ */
+function updateJobCount() {
+    const count = $("#joblist > .job").length;
+    $("#jobCount").text(count ? count : "");
+    $("#jobsEmpty").prop("hidden", count > 0);
 }
 
 /**
@@ -334,8 +334,8 @@ function pushChildServers() {
         const childrenArr = children.split(",");
         $.each(childrenArr, function (_index, value) {
             activeServers.push(value);
-            childLinks.push(`<a target="_blank" href="${value}">${value}</a>`);
+            childLinks.push(`<a target="_blank" rel="noopener" href="${escapeHtml(value)}">${escapeHtml(value)}</a>`);
         });
-        childs.html(`Children: <br />${childLinks.join("<br />")}`);
+        childs.html(`<h3 class="section-title">Other rippers</h3>${childLinks.join("<br>")}`).prop("hidden", false);
     }
 }

@@ -18,10 +18,11 @@ function checkNewUser(seen) {
     if (seen === false) {
         /*have not agreed to understanding the risks, show modal*/
         hrrref = "entryWarn";
-        $("div .modal-title").html("<p class=\"text-center text-danger\">WARNING");
-        $("div.modal-body").html("<p class=\"text-center bg-danger text-white\">This can be dangerous if you don't know what you're doing. <br>" +
-            "You could delete all of your database entries if you're not careful!!! <br>" +
-            "Be careful!<br><br> Are you sure you want to continue ?</p>");
+        $("div .modal-title").text("Edit the job database?");
+        $("div.modal-body").html("<p>Actions on this page change ARM's job records straight away and cannot be undone. " +
+            "A careless delete can remove your whole rip history.</p><p class=\"mb-0\">ARM remembers your answer on this browser.</p>");
+        $("#save-yes").text("Continue").removeClass("btn-danger").addClass("btn-primary");
+        $("#save-no").text("Go back");
         $(MODEL_ID).modal("show");
         $(DB_SUCCESS_BTN_ID ).addClass("d-none");
         $(DB_FAIL_BTN_ID).addClass("d-none");
@@ -77,7 +78,7 @@ function setCookie(cname, cvalue, exdays) {
 
 function switchDelete() {
     $("#jobId" + activeJob).remove();
-    $(MSG_1_ID).html("Job was successfully deleted");
+    $(MSG_1_ID).text("Job deleted");
     hideModal();
     setTimeout(
         function () {
@@ -88,8 +89,9 @@ function switchDelete() {
 }
 
 function switchAbandon() {
-    $("#status" + activeJob).attr("src", "static/img/fail.png");
-    $(MSG_1_ID).html("Job was successfully abandoned");
+    $("#status" + activeJob).attr("data-status", "fail").attr("title", "fail").text("Failed");
+    $("#jobId" + activeJob).attr("data-status", "fail");
+    $(MSG_1_ID).text("Job abandoned");
     hideModal();
     setTimeout(
         function () {
@@ -101,9 +103,9 @@ function switchAbandon() {
 
 function switchLogFile(data) {
     $(this).find(MODAL_TITLE).text("Logfile");
-    $(MSG_1_ID).html("Here is the logfile you requested");
-    $("div .card-deck").html(`<div class="bg-info card-header row no-gutters justify-content-center col-md-12 mx-auto">
-                              <strong>${data.job_title}</strong></div><pre class="text-white bg-secondary"><code>${data.log}</code></pre>`);
+    $(MSG_1_ID).text("Showing the log below");
+    $(CARD_DECK).html(`<section style="grid-column: 1 / -1;"><h2 class="section-title">${escapeHtml(data.job_title)}</h2>
+                       <pre class="log-view">${escapeHtml(data.log)}</pre></section>`);
     window.scrollTo({top: 0, behavior: "smooth"});
     hideModal();
 }
@@ -115,11 +117,11 @@ function switchSearch(data) {
     console.log("length = " + size);
     if (size > 0) {
         $.each(data.results, function (_index, value) {
-            z = addJobItem(value);
+            z = addJobItem(value, true, {actions: "database"});
             $(CARD_DECK).append(z);
         });
         console.log(data);
-        $(MSG_1_ID).html("Here are the jobs i found matching your query");
+        $(MSG_1_ID).text(`Found ${size} matching job${size === 1 ? "" : "s"}`);
         $("#m-body").addClass("bd-example-modal-lg");
         $("#m-body").modal("handleUpdate");
         $(MODEL_ID).modal("toggle");
@@ -127,15 +129,15 @@ function switchSearch(data) {
         $("#message2").addClass("d-none");
         $("#message3").addClass("d-none");
     } else {
-        $(MSG_1_ID).html("I couldnt find any results matching that title");
+        $(MSG_1_ID).text("No jobs match that title");
         $("#message1").removeClass("d-none").removeClass(SUCCESS_CLASS).addClass("alert-danger");
         $(MODEL_ID).modal("toggle");
     }
 }
 
 function switchFixPerms() {
-    $("#jobId" + activeJob).addClass(SUCCESS_CLASS);
-    $(MSG_1_ID).html("Permissions fixed");
+    $("#jobId" + activeJob).addClass("job-ok");
+    $(MSG_1_ID).text("Permissions fixed");
     hideModal();
     setTimeout(
         function () {
@@ -151,7 +153,8 @@ function switchFixPerms() {
  */
 function processFailedReturn(data) {
     $("#errorMessage").remove();
-    $("#message3").removeClass("d-none").append(`<div id="errorMessage"><hr>Error: ${data.Error}</div>`);
+    $("#message3 > div").append(`<p id="errorMessage" class="mb-0">${escapeHtml(data.Error)}</p>`);
+    $("#message3").removeClass("d-none");
     $("#message1").addClass("d-none");
     $("#message2").addClass("d-none");
     $(MODEL_ID).modal("toggle");
@@ -238,12 +241,13 @@ function fetchJobs(getJobsHREF) {
             $(CARD_DECK).html("");
             const size = Object.keys(data.results).length;
             if (size > 0) {
-                $(MSG_1_ID).html("Here are all the jobs you asked for....");
+                $(MSG_1_ID).text(`Showing ${size} job${size === 1 ? "" : "s"}`);
                 $.each(data.results, function (_index, value) {
-                    $(CARD_DECK).append(addJobItem(value));
+                    $(CARD_DECK).append(addJobItem(value, true, {actions: "database"}));
                 });
+                $(".pager").addClass("d-none");
             } else {
-                $(MSG_1_ID).html("I couldn't find any results matching that title").removeClass("d-none");
+                $(MSG_1_ID).text("No jobs with that status");
             }
             setTimeout(
                 function () {

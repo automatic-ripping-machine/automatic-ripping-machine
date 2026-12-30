@@ -1,29 +1,24 @@
 <!-- Pagination Links-->
 <!-- Optional: pass page_args (a dict) to keep extra query-string values, such as filters, on every link -->
 {% set link_args = page_args if page_args else {} %}
-<div class="row">
-    <div class="col">
-        <p class="text-left mt-3 d-block">Showing page {{ pages.page }} of {{ pages.pages }}</p>
-    </div>
-    <div class="col text-right">
+{% if pages.pages and pages.pages > 1 %}
+<nav class="pager" aria-label="Pages">
+    <span>Page {{ pages.page }} of {{ pages.pages }}</span>
+    <div class="pager-links">
         <a href="{{ url_for(page_name, page=pages.prev_num, **link_args) }}"
-           class="btn btn-primary {% if not pages.has_prev %}disabled{% endif %}">&laquo;</a>
-        <!-- Loop through the number of pages to display a link for each-->
+           class="{% if not pages.has_prev %}disabled{% endif %}" aria-label="Previous page"
+           {% if not pages.has_prev %}aria-disabled="true" tabindex="-1"{% endif %}>&lsaquo;</a>
         {% for page_num in pages.iter_pages(left_edge=1, right_edge=1, left_current=1, right_current=2) %}
             {% if page_num %}
-                <!-- Check for the active page and set the link to "Active"-->
-                {% if pages.page == page_num %}
-                    <a href="{{ url_for(page_name, page=page_num, **link_args) }}"
-                       class="btn btn-secondary active">{{ page_num }}</a>
-                {% else %}
-                    <a href="{{ url_for(page_name, page=page_num, **link_args) }}"
-                       class="btn btn-primary">{{ page_num }}</a>
-                {% endif %}
+                <a href="{{ url_for(page_name, page=page_num, **link_args) }}"
+                   {% if pages.page == page_num %}aria-current="page"{% endif %}>{{ page_num }}</a>
             {% else %}
-                ...
+                <span aria-hidden="true">&hellip;</span>
             {% endif %}
         {% endfor %}
         <a href="{{ url_for(page_name, page=pages.next_num, **link_args) }}"
-           class="btn btn-primary {% if not pages.has_next %}disabled{% endif %}">&raquo;</a>
+           class="{% if not pages.has_next %}disabled{% endif %}" aria-label="Next page"
+           {% if not pages.has_next %}aria-disabled="true" tabindex="-1"{% endif %}>&rsaquo;</a>
     </div>
-</div>
+</nav>
+{% endif %}

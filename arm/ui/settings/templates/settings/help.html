@@ -1,29 +1,27 @@
 {% block help %}
-    <div class="tab-pane pt-5" id="help" role="tabpanel" aria-labelledby="help-tab">
-        <div class="card">
-            <div class="card-header">Get help</div>
-            <div class="card-body no-gutters">
-                <div class="row">
-                    <div class="col-lg-4">
-                        <a class="stretched-link text-center" target="_blank" rel="noopener" href="https://github.com/automatic-ripping-machine/automatic-ripping-machine">
-                            <img class="rounded mx-auto d-block mt-2" alt="GitHub" src="{{ url_for('static', filename='img/github/GitHub-Mark-120px-plus.png') }}">
-                            <label> Github </label>
-                        </a>
-                    </div>
-                    <div class="col-lg-4 rounded">
-                        <a target="_blank" rel="noopener" class="stretched-link text-center" href="https://discord.gg/FUSrn8jUcR">
-                            <img class="rounded mx-auto d-block mt-2" src="{{ url_for('static', filename='img/discord/discord-128.png') }}" alt="Discord">
-                            <label>Discord</label>
-                        </a>
-                    </div>
-                    <div class="col-lg-4">
-                        <a class="stretched-link text-center" target="_blank" rel="noopener" href="https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki">
-                            <img class="rounded mx-auto d-block mt-2" src="{{ url_for('static', filename='img/github/GitHub-Mark-120px-plus.png') }}" alt="A.R.M Wiki - Help">
-                            <label>A.R.M Wiki</label>
-                        </a>
-                    </div>
-                </div>
-            </div>
-        </div>
+    <div class="tab-pane" id="help" role="tabpanel" aria-labelledby="help-tab">
+        <section class="panel">
+            <div class="panel-head"><h2>Get help</h2></div>
+            <ul class="link-list">
+                <li>
+                    <a target="_blank" rel="noopener" href="https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki">
+                        <img class="invert-dark" alt="" src="{{ url_for('static', filename='img/github/GitHub-Mark-64px.png') }}">
+                        <div><strong>ARM wiki</strong><span>Setup, configuration and troubleshooting guides</span></div>
+                    </a>
+                </li>
+                <li>
+                    <a target="_blank" rel="noopener" href="https://discord.gg/FUSrn8jUcR">
+                        <img alt="" src="{{ url_for('static', filename='img/discord/discord-64.png') }}">
+                        <div><strong>Discord</strong><span>Ask other ARM users and the maintainers</span></div>
+                    </a>
+                </li>
+                <li>
+                    <a target="_blank" rel="noopener" href="https://github.com/automatic-ripping-machine/automatic-ripping-machine/issues">
+                        <img class="invert-dark" alt="" src="{{ url_for('static', filename='img/github/GitHub-Mark-64px.png') }}">
+                        <div><strong>Report a bug on GitHub</strong><span>Include your ARM version and the job log</span></div>
+                    </a>
+                </li>
+            </ul>
+        </section>
     </div>
 {% endblock %}

@@ -1,71 +1,59 @@
-{% block nav %}
-    <!-- TOAST -->
-    <div aria-live="polite" aria-atomic="true">
-        <!-- Position it -->
-        <div id="toastHolder" style="position: fixed; top: 30%; right: 10%;z-index: 1000;">
-            <!-- TOASTS -->
+{% set p = request.path %}
+{% set sections = [
+    ('navhome', 'index', 'Active rips', p in ['/', '/index', '/index.html']),
+    ('navhistory', 'history', 'History', p.startswith('/history') or p.startswith('/jobdetail')),
+    ('navviewlogs', 'listlogs', 'Logs', p.startswith('/listlogs') or p.startswith('/logs')),
+    ('navdatabase', 'database', 'Database', p.startswith('/database')),
+    ('navarmsettings', 'settings', 'Settings', p.startswith('/settings')),
+] %}
+<header class="appbar">
+    <div class="appbar-inner">
+        {% include 'brand.html' %}
+
+        <nav class="appnav-wrap" aria-label="Main">
+            <ul class="appnav" id="appnav">
+                {% for li_id, href, label, current in sections %}
+                    <li id="{{ li_id }}" class="{{ 'active' if current }}">
+                        <a href="{{ href }}"{% if current %} aria-current="page"{% endif %}>{{ label }}</a>
+                    </li>
+                {% endfor %}
+            </ul>
+        </nav>
+
+        <div class="appbar-tools">
+            {% include 'navnotify.html' %}
+
+            <button type="button" class="icon-btn theme-toggle" id="themeToggle" aria-label="Switch to dark theme" title="Switch theme">
+                <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+                <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+            </button>
+
+            <div class="dropdown">
+                <button type="button" class="icon-btn" id="accountMenu" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" aria-label="Account and tools">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+                </button>
+                <div class="dropdown-menu dropdown-menu-right" aria-labelledby="accountMenu">
+                    <h6 class="dropdown-header">Tools</h6>
+                    <a class="dropdown-item" id="navsendmovies" href="send_movies">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>
+                        Share discs with the ARM API
+                    </a>
+                    <div class="dropdown-divider"></div>
+                    <h6 class="dropdown-header">Account</h6>
+                    <a class="dropdown-item" id="navchangepass" href="update_password">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                        Change password
+                    </a>
+                    <a class="dropdown-item" id="navlogout" href="logout">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>
+                        Log out
+                    </a>
+                </div>
+            </div>
+
+            <button type="button" class="icon-btn nav-toggle" aria-controls="appnav" aria-expanded="false" aria-label="Show menu">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            </button>
         </div>
     </div>
-    <!-- Main -->
-    <div class="container h-100 mx-auto">
-        <nav class="navbar navbar-expand-md navbar-dark bg-primary justify-content-center fixed-top my-auto">
-            <a class="navbar-brand" href="index.html">
-                <img src="{{ url_for('static', filename='img/arm40nw.png') }}" width="114" height="40" alt="">
-            </a>
-            <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#navbarSupportedContent">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            <div class="collapse navbar-collapse" id="navbarSupportedContent">
-                <ul class="navbar-nav">
-                    <li id="navhome" class="nav-item">
-                        <a class="nav-link" href="index.html">Home</a>
-                    </li>
-                    <li id="navhistory" class="nav-item">
-                        <a class="nav-link" href="history">History</a>
-                    </li>
-                    <li id="navviewlogs" class="nav-item">
-                        <a class="nav-link" href="listlogs">View Logs</a>
-                    </li>
-                    <li id="navdatabase" class="nav-item">
-                        <a class="nav-link" href="database">Database</a>
-                    </li>
-                    <li id="navarmsettings" class="nav-item">
-                        <a class="nav-link" href="settings"> Settings</a>
-                    </li>
-                    <li id="navsendmovies" class="nav-item">
-                        <a class="nav-link" href="send_movies"> Send DVDs to API</a>
-                    </li>
-                    <li id="navchangepass" class="nav-item">
-                        <a class="nav-link" href="update_password"> Change admin password</a>
-                    </li>
-                    <li id="navlogout" class="nav-item">
-                        <a class="nav-link" href="logout"> Logout</a>
-                    </li>
-                    <li id="notificationview" class="nav-item">
-                        {% include 'navnotify.html' %}
-                    </li>
-                    <li id="restart" class="nav-item">
-                        <a class="nav-link" href="#">
-                            <button type="button" class="btn btn-primary position-relative" id="restartUi" >
-                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-                                     fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round"
-                                     stroke-linejoin="round">
-                                    <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
-                                    <line x1="12" y1="2" x2="12" y2="12"></line>
-                                </svg>
-                            </button>
-                        </a>
-                    </li>
-                </ul>
-            </div>
-
-            <div class="custom-control custom-switch">
-                <input type="checkbox" class="custom-control-input" id="darkSwitch"/>
-                <label class="custom-control-label align-left" for="darkSwitch">Dark Mode</label>
-            </div>
-            <script src="{{ url_for('static', filename='js/dark-mode-switch.min.js') }}"></script>
-            <link rel="stylesheet" href="{{ url_for('static', filename='css/dark-mode.css') }}">
-
-        </nav>
-    </div>
-{% endblock %}
+</header>

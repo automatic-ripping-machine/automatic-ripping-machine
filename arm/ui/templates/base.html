@@ -1,29 +1,29 @@
 <!doctype html>
 <html lang="en">
-    <!-- HTML Header -->
-    {% include 'head.html' %}
-    <body style="padding: 70px 15px 50px;">
-        <!-- HTML Navigation -->
-        {% include 'nav.html' %}
-        <!-- Errors -->
-        <div id="content" class="h-100 content" style="width: 99%;padding-top: 51px;padding-left: 15px;">
-            {% include 'flash_messages.html' %}
-            {% block content %}{% endblock %}</div>
-        <!-- Footer -->
-        <div id="footer" class="container-fluid h-100">
-            <div class="row" style="height: 30px;"></div>
-            <div class="row h-100" style="height: 40px;">
-                <div class="col-sm-12 h-100">
-                    {% block footer %}
-                        <p class="text-center h-100" style="margin-bottom: auto; margin-top: auto"> Automatic Ripping Machine.
-                            Find us on <a
-                                    href="https://github.com/automatic-ripping-machine/automatic-ripping-machine">github</a>.
-                        </p>
-                    {% endblock %}
-                </div>
-            </div>
+{% include 'head.html' %}
+<body>
+<a class="sr-only sr-only-focusable" href="#content">Skip to content</a>
+<div id="toastHolder" aria-live="polite" aria-atomic="true"></div>
+
+{% block nav %}{% include 'nav.html' %}{% endblock %}
+
+<main id="content" class="page {% block page_class %}{% endblock %}">
+    {% include 'flash_messages.html' %}
+    {% block content %}{% endblock %}
+</main>
+
+<footer class="footer">
+    {% block footer %}
+        <div class="footer-inner">
+            <span>Automatic Ripping Machine</span>
+            <span>
+                <a href="https://github.com/automatic-ripping-machine/automatic-ripping-machine" target="_blank" rel="noopener">GitHub</a>
+                &nbsp;&nbsp;
+                <a href="https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki" target="_blank" rel="noopener">Wiki</a>
+            </span>
         </div>
-        {% block js %}
-        {% endblock %}
-    </body>
+    {% endblock %}
+</footer>
+{% block js %}{% endblock %}
+</body>
 </html>

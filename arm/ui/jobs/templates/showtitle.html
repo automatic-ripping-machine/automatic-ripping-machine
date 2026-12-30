@@ -1,33 +1,30 @@
 {% extends "base.html" %}
-{% block title %}Logs{% endblock %}
-
-{% block nav %}{{ super() }}{% endblock %}
+{% block title %}Confirm title{% endblock %}
 
 {% block content %}
-<div class="container">
-    <div class="row">
-        <div class="col-sm-3"></div>
-            <div class="col-sm-6 text-center">
-                <div class="card text-center">
-                    <div class="card-header"><a href="select_title?imdbID={{ results["imdbID"] }}&job_id={{ job_id }}"><img src="{{ results["Poster"] }}" width="240px" class="img-thumbnail" alt="Poster Image"></a></div>
-                    <div class="card-body"><strong>{{  results["Title"]  }}</strong> - {{ results["Type"].capitalize() }} ({{ results["Year"] }})</div>
-                    <div class="card-body"><strong>Full Plot:</strong> {{ results["Plot"] }}</div>
-                    <div class="card-footer">
-						<a href="titlesearch?job_id={{ job_id }}" class="btn btn-primary">New Search</a>   
-                        <a href="{{ url_for('route_jobs.updatetitle',
-                                            title=results['Title'],
-                                            year=results['Year'],
-                                            imdbID=results['imdbID'],
-                                            type=results['Type'],
-                                            poster=results['Poster'],
-                                            job_id=job_id) }}" class="btn btn-primary">Update Title</a>
-                    </div>
-                </div>
+    <section class="detail-hero">
+        <div class="job-poster">
+            {% if results["Poster"] and results["Poster"] != "N/A" %}
+                <img src="{{ results['Poster'] }}" alt="Poster for {{ results['Title'] }}">
+            {% else %}
+                <img src="{{ url_for('static', filename='img/poster-blank.svg') }}" alt="">
+            {% endif %}
+        </div>
+        <div>
+            <h1>{{ results["Title"] }} <span class="text-muted">({{ results["Year"] }})</span></h1>
+            <div class="meta"><span>{{ results["Type"]|capitalize }}</span>{% if results["imdbID"] %}<span>{{ results["imdbID"] }}</span>{% endif %}</div>
+            {% if results["Plot"] %}<p class="plot">{{ results["Plot"] }}</p>{% endif %}
+            <p class="text-muted">Use this title for the job? ARM renames the job and uses this poster.</p>
+            <div class="page-actions">
+                <a href="{{ url_for('route_jobs.updatetitle',
+                                    title=results['Title'],
+                                    year=results['Year'],
+                                    imdbID=results['imdbID'],
+                                    type=results['Type'],
+                                    poster=results['Poster'],
+                                    job_id=job_id) }}" class="btn btn-primary">Use this title</a>
+                <a href="titlesearch?job_id={{ job_id }}" class="btn btn-secondary">Search again</a>
             </div>
-        <div class="col-sm-3"></div>     
-    </div>
-</div>
-
-
-
+        </div>
+    </section>
 {% endblock %}

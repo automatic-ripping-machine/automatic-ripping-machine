@@ -1,55 +1,58 @@
 {% extends "base.html" %}
 {% block title %}Search Results{% endblock %}
 
-{% block nav %}{{ super() }}{% endblock %}
-
 {% block content %}
-    <div class="container">
-        <div class="container d-flex justify-content-center">
-            <div class="row" style="flex-wrap: nowrap">
-                <form action="" method="get" novalidate>
-                    {{ form.hidden_tag() }}
-                    <div class="input-group mb-3">
-                        <div class="input-group-prepend">
-                            <span class="input-group-text" id="searchtitle">Title</span>
-                        </div>
-                        <input type="text" class="form-control" aria-label="searchtitle" name="title"
-                               value="{{ title }}" aria-describedby="searchtitle">
-                        <div class="invalid-tooltip">
-                            Search can't be blank
-                        </div>
-                        <div class="input-group-prepend">
-                            <span class="input-group-text" id="basic-addon1">Year</span>
-                        </div>
-                        <input type="text" class="form-control" name="year" value="{{ year }}" aria-label="year"
-                               aria-describedby="basic-addon1">
-                    </div>
-                    <input class="form-control" name="job_id" value="{{ job_id }}" hidden>
-                    <input class="form-control" name="save" value="save" hidden>
-                    <button class="btn btn-info btn-lg btn-block" type="submit">Search</button>
-                </form>
-            </div>
+    <div class="page-head">
+        <div>
+            <h1>Pick the right title</h1>
+            <p class="lede">Choose a poster to see the details, then confirm the match.</p>
         </div>
-        <br><br>
-
-        <div class="row">
-            {% for res in results["Search"] %}
-                {% if "Type" in res and res["Type"].lower() != "game" %}
-                    <div class="col-md-3 text-center">
-                        <div class="card text-center">
-                            <div class="card-header">
-                                <a href="gettitle?imdbID={{ res["imdbID"] }}&job_id={{ job_id }}">
-                                  <img src="{{ res["Poster"] }}" width="120px" class="img-thumbnail" alt="Poster image">
-                                </a>
-                            </div>
-                            <div class="card-body"><strong>{{ res["Title"] }}</strong> - {{ res["Type"].capitalize() }}
-                                ({{ res["Year"] }})
-                            </div>
-                        </div>
-                    </div>
-                {% endif %}
-            {% endfor %}
-        </div>
+        <div class="page-actions"><a class="btn btn-secondary" href="jobdetail?job_id={{ job_id }}">Back to job</a></div>
     </div>
 
+    <section class="panel mb-4">
+        <div class="panel-body">
+            <form action="" method="get" novalidate class="inline-form">
+                {{ form.hidden_tag() }}
+                <div class="field">
+                    <label for="title">Title</label>
+                    <input type="search" class="form-control" id="title" name="title" value="{{ title }}">
+                    <div class="invalid-feedback">Enter a title to search for.</div>
+                </div>
+                <div class="field">
+                    <label for="year">Year</label>
+                    <input type="text" class="form-control" id="year" name="year" value="{{ year }}" inputmode="numeric" maxlength="4">
+                </div>
+                <input name="job_id" value="{{ job_id }}" hidden>
+                <input name="save" value="save" hidden>
+                <button class="btn btn-primary" type="submit">Search again</button>
+            </form>
+        </div>
+    </section>
+
+    {% set found = (results["Search"] if results and results["Search"] else [])|selectattr("Type", "defined")|rejectattr("Type", "equalto", "game")|list %}
+    {% if found %}
+        <div class="result-grid">
+            {% for res in found %}
+                <a class="result" href="gettitle?imdbID={{ res['imdbID'] }}&job_id={{ job_id }}">
+                    <div class="job-poster">
+                        {% if res["Poster"] and res["Poster"] != "N/A" %}
+                            <img src="{{ res['Poster'] }}" alt="" loading="lazy">
+                        {% else %}
+                            <img src="{{ url_for('static', filename='img/poster-blank.svg') }}" alt="">
+                        {% endif %}
+                    </div>
+                    <strong>{{ res["Title"] }}</strong>
+                    <span>{{ res["Type"]|capitalize }}, {{ res["Year"] }}</span>
+                </a>
+            {% endfor %}
+        </div>
+    {% else %}
+        <div class="empty">
+            <div>
+                <h2>No matches</h2>
+                <p>Try a shorter title, or leave the year empty. You can also <a href="customTitle?job_id={{ job_id }}">type the title yourself</a>.</p>
+            </div>
+        </div>
+    {% endif %}
 {% endblock %}

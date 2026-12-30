@@ -1,165 +1,92 @@
-
 {% block drives %}
-    <div class="card">
-        <div class="card-header">Disk Drives</div>
-        <div class="card-body">
-            {% if drives %}
-                <div class="accordion" id="drivesAccordion">
-                    {% for drive in drives %}
-                        <div class="row">
-                            <div class="card">
-                                <form id="systemForm" name="systemForm" action="/systeminfo" method="post">
-                                    {{ form_drive.hidden_tag() }}
-                                    <div class="card-header" id="{{ drive.serial_id }}">
-                                        <button class="btn" type="button" data-toggle="collapse" data-target="#drive{{drive.drive_id}}" aria-expanded="true" aria-controls="drive{{drive.drive_id}}">
-                                            {{ drive.name }}
-                                        </button>
-                                    </div>
-                                    <div id="drive{{drive.drive_id}}" class="collapse show" aria-labelledby="{{drive.serial_id}}">
-                                        <div class="card-body">
-                                            <div class="row">
-                                                <div class="col-sm-9">
-                                                    <div class="form-group row my-0">
-                                                        <div class="col-sm-4 col-form-label px-1">Serial</div>
-                                                        <div class="col-sm-8 col-form-label px-1 small" id="type">
-                                                            {{ drive.maker }}
-                                                            <i>{{drive.model}}</i>
-                                                            {{drive.serial | mask_last(4)}}
-                                                            (FW{{drive.firmware}})
-                                                            {{drive.connection|upper or '' }}
-                                                        </div>
-                                                    </div>
-                                                    <div class="form-group row my-0">
-                                                        <div class="col-sm-4 col-form-label px-1">Type</div>
-                                                        <div class="col-sm-8 col-form-label px-1 small" id="type">{{ drive.type }}</div>
-                                                    </div>
-                                                    {% if drive.mount %}
-                                                        <div class="form-group row my-0">
-                                                            <div class="col-sm-4 col-form-label px-1 px-1">Mount Path</div>
-                                                            <div class="col-sm-8 col-form-label px-1 small" alt="test">{{ drive.mount }}</div>
-                                                        </div>
-                                                    {% endif %}
-                                                </div>
-                                                <div class="col-sm-3">
-                                                    <figure class="figure small float-right">
-                                                        <!-- drive.tray queries (live) kernel drive status (blocking) -->
-                                                        {% if drive.stale or drive.tray is none %}
-                                                            <!-- image modified from source: https://openclipart.org/detail/36619/tango-audio-volume-muted -->
-                                                            <img
-                                                                class="img-fluid"
-                                                                src="static/img/drive-optical_stale.svg"
-                                                                alt="Drive Unavailable"
-                                                                {% if drive.stale %}
-                                                                    title="stale"
-                                                                {% else %}
-                                                                    title="{{ drive.tray }}"
-                                                                {% endif %}
-                                                            >
-                                                        {% elif drive.open %}
-                                                            <!-- image from source: https://openclipart.org/detail/34543/tango-drive-optical -->
-                                                            <a href="drive/eject/{{ drive.drive_id }}">
-                                                                <img
-                                                                    class="img-fluid"
-                                                                    src="static/img/drive-optical_open.svg"
-                                                                    alt="Drive Open"
-                                                                    title="{{ drive.tray }}"
-                                                                >
-                                                            </a>
-                                                        {% else %}
-                                                            <a href="drive/eject/{{ drive.drive_id }}">
-                                                                <!-- image modified from source: https://openclipart.org/detail/86713/cycle-icon -->
-                                                                <img
-                                                                    class="img-fluid"
-                                                                    {% if drive.processing %}
-                                                                        src="static/img/drive-optical_closed_processing.svg"
-                                                                    {% else %}
-                                                                        src="static/img/drive-optical_closed.svg"
-                                                                    {% endif %}
-                                                                    alt="Drive Closed"
-                                                                    title="{{ drive.tray }}"
-                                                                >
-                                                            </a>
-                                                        {% endif %}
-                                                        <figcaption class="figure-caption text-left invisible">Placeholder</figcaption>
-                                                    </figure>
-                                                </div>
-                                            </div>
-                                            <div class="row">
-                                                <div class="col-sm-12">
-                                                    {% if drive.location %}
-                                                        <div class="form-group row my-0">
-                                                            <div class="col-sm-3 col-form-label px-1 px-1">Connection</div>
-                                                            <div class="col-sm-9 col-form-label px-1">{{ drive.location }}</div>
-                                                        </div>
-                                                    {% endif %}
-                                                    {% if drive.job_current %}
-                                                        <div class="form-group row my-0">
-                                                            <div class="col-sm-3 col-form-label px-1">Current Job</div>
-                                                            <div class="col-sm-9 col-form-label px-1 small">
-                                                                <a href="/jobdetail?job_id={{ drive.job_current.job_id }}">
-                                                                    <span class="text-capitalize">{{ drive.job_current.video_type }}</span> - {{ drive.job_current.title }} - {{ drive.job_current.year }}
-                                                                </a>
-                                                            </div>
-                                                        </div>
-                                                    {% endif %}
-                                                    {% if drive.job_previous %}
-                                                        <div class="form-group row my-0">
-                                                            <div class="col-sm-3 col-form-label px-1 px-1">Previous Job</div>
-                                                            <div class="col-sm-9 col-form-label px-1 small">
-                                                                <a href="/jobdetail?job_id={{ drive.job_previous.job_id }}">
-                                                                    <span class="text-capitalize">{{ drive.job_previous.video_type }}</span> - {{ drive.job_previous.title }} - {{ drive.job_previous.year }}
-                                                                </a>
-                                                            </div>
-                                                        </div>
-                                                    {% endif %}
-                                                    <div class="form-group row my-0">
-                                                        <label for="name" class="col-sm-3 col-form-label px-1">Name</label>
-                                                        <input class="col-sm-9 form-control form-control-sm px-1" type="text" id="name" name="name" maxlength="100" value="{{ drive.name }}">
-                                                        <input type="hidden" id="id" name="id" value="{{ drive.drive_id }}">
-                                                    </div>
-                                                    <div class="form-group row my-0">
-                                                        <label for="description" class="col-sm-3 col-form-label px-1">Description</label>
-                                                        <input class="col-sm-9 form-control form-control-sm px-1" type="text" id="description" name="description" maxlength="200" value="{{ drive.description }}">
-                                                        <input type="hidden" id="id" name="id" value="{{ drive.drive_id }}">
-                                                    </div>
-                                                    <div class="form-group row my-0">
-                                                        <label for="drive_mode" class="col-sm-3 col-form-label px-1">Drive Mode</label>
-                                                        <select class="col-sm-9 form-control form-control-sm px-1" id="drive_mode" name="drive_mode">
-                                                            <option value="auto" {% if drive.drive_mode == 'auto' %}selected{% endif %}>Auto</option>
-                                                            <option value="manual" {% if drive.drive_mode == 'manual' %}selected{% endif %}>Manual</option>
-                                                        </select>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div class="card-footer">
-                                            <div class="col-sm-12 d-grid gap-2">
-                                                <button type="submit" class="btn btn-primary btn-sm text-nowrap" name="submit">
-                                                    Update
-                                                </button>
-                                                <a href="drive/manual/{{ drive.drive_id }}" class="btn btn-secondary btn-sm text-nowrap">
-                                                    Manual
-                                                </a>
-                                                <a href="drive/remove/{{ drive.drive_id }}" class="btn btn-outline-danger btn-sm text-nowrap">
-                                                    Remove
-                                                </a>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </form>
+    <section class="panel">
+        <div class="panel-head">
+            <h2>Optical drives</h2>
+            <a class="btn btn-secondary btn-sm" href="systemdrivescan#drives">Scan for drives</a>
+        </div>
+        <div class="panel-body">
+            {% for drive in drives %}
+                <form class="drive" name="systemForm" action="/systeminfo#drives" method="post">
+                    {{ form_drive.hidden_tag() }}
+                    <input type="hidden" name="id" value="{{ drive.drive_id }}">
+                    <div class="drive-icon">
+                        {# drive.tray queries (live) kernel drive status (blocking) #}
+                        {% if drive.stale or drive.tray is none %}
+                            <img src="static/img/drive-optical_stale.svg" alt="" title="{{ 'stale' if drive.stale else drive.tray }}">
+                        {% elif drive.open %}
+                            <img src="static/img/drive-optical_open.svg" alt="" title="{{ drive.tray }}">
+                        {% elif drive.processing %}
+                            <img src="static/img/drive-optical_closed_processing.svg" alt="" title="{{ drive.tray }}">
+                        {% else %}
+                            <img src="static/img/drive-optical_closed.svg" alt="" title="{{ drive.tray }}">
+                        {% endif %}
+                    </div>
+                    <div>
+                        <div class="d-flex flex-wrap align-items-center justify-content-between" style="gap: .5rem;">
+                            <h3>{{ drive.name or drive.mount }}</h3>
+                            {% if drive.stale or drive.tray is none %}
+                                <span class="status" data-status="fail">Unavailable</span>
+                            {% elif drive.processing %}
+                                <span class="status" data-status="ripping">Working</span>
+                            {% elif drive.open %}
+                                <span class="status" data-status="waiting">Tray open</span>
+                            {% else %}
+                                <span class="status" data-status="waiting">Ready</span>
+                            {% endif %}
+                        </div>
+                        <dl class="kv">
+                            <dt>Hardware</dt>
+                            <dd>{{ drive.maker }} {{ drive.model }}, serial {{ drive.serial | mask_last(4) }}, firmware {{ drive.firmware }}{% if drive.connection %}, {{ drive.connection|upper }}{% endif %}</dd>
+                            <dt>Reads</dt><dd>{{ drive.type }}</dd>
+                            {% if drive.mount %}<dt>Device</dt><dd>{{ drive.mount }}</dd>{% endif %}
+                            {% if drive.location %}<dt>Connection</dt><dd>{{ drive.location }}</dd>{% endif %}
+                            {% if drive.job_current %}
+                                <dt>Current job</dt>
+                                <dd><a href="/jobdetail?job_id={{ drive.job_current.job_id }}">{{ drive.job_current.title }} ({{ drive.job_current.year }})</a></dd>
+                            {% endif %}
+                            {% if drive.job_previous %}
+                                <dt>Last job</dt>
+                                <dd><a href="/jobdetail?job_id={{ drive.job_previous.job_id }}">{{ drive.job_previous.title }} ({{ drive.job_previous.year }})</a></dd>
+                            {% endif %}
+                        </dl>
+                        <div class="drive-form">
+                            <div class="field">
+                                <label for="name{{ drive.drive_id }}">Name</label>
+                                <input class="form-control form-control-sm" type="text" id="name{{ drive.drive_id }}" name="name" maxlength="100" value="{{ drive.name }}">
+                            </div>
+                            <div class="field">
+                                <label for="description{{ drive.drive_id }}">Description</label>
+                                <input class="form-control form-control-sm" type="text" id="description{{ drive.drive_id }}" name="description" maxlength="200" value="{{ drive.description }}">
+                            </div>
+                            <div class="field">
+                                <label for="drive_mode{{ drive.drive_id }}">Mode</label>
+                                <select class="form-control form-control-sm" id="drive_mode{{ drive.drive_id }}" name="drive_mode">
+                                    <option value="auto" {% if drive.drive_mode == 'auto' %}selected{% endif %}>Auto: rip as soon as a disc goes in</option>
+                                    <option value="manual" {% if drive.drive_mode == 'manual' %}selected{% endif %}>Manual: wait for me to pick tracks</option>
+                                </select>
                             </div>
                         </div>
-                    {% endfor %}
-                </div>
+                        <div class="drive-actions">
+                            <button type="submit" class="btn btn-primary btn-sm" name="submit">Save drive</button>
+                            {% if not (drive.stale or drive.tray is none) %}
+                                <a href="drive/eject/{{ drive.drive_id }}#drives" class="btn btn-secondary btn-sm">{{ 'Close tray' if drive.open else 'Eject' }}</a>
+                            {% endif %}
+                            <a href="drive/manual/{{ drive.drive_id }}#drives" class="btn btn-secondary btn-sm" title="Start a rip on this drive without waiting for udev">Start rip now</a>
+                            <a href="drive/remove/{{ drive.drive_id }}#drives" class="btn btn-quiet-danger btn-sm">Remove from list</a>
+                        </div>
+                    </div>
+                </form>
             {% else %}
-                <div class="card text-white bg-danger">
-                    No drives installed on this system.
+                <div class="empty">
+                    <div>
+                        <h3>ARM has not found any drives</h3>
+                        <p>Choose Scan for drives. In Docker, pass each drive to the container (for example <code>--device=/dev/sr0</code>).</p>
+                    </div>
                 </div>
-            {% endif %}
+            {% endfor %}
         </div>
-        <div class="card-footer">
-            <p><a href="systemdrivescan">Scan for Drives</a></p>
-            <p><i><u>Note:</u> Ripping does not require drives to be listed in the UI here. However, if a drive does not show up, there may be an issue with the docker container settings.</i></p>
+        <div class="panel-foot small text-muted">
+            ARM can rip from a drive that is not listed here. The list is for naming drives and switching them between auto and manual mode.
         </div>
-    </div>
+    </section>
 {% endblock %}

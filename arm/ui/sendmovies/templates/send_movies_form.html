@@ -1,25 +1,27 @@
 {% extends "base.html" %}
+{% block page_class %}page-narrow{% endblock %}
 
-{% block content %} 
-<div class="container jumbotron alert-info">
-    <div class="row h-100 mx-auto align-items-center">
-        <div class="col text-center" style="flex-wrap: nowrap">
-            <h2>This will take a LONG time with large databases!</h2>
-                <p>	To use this form you will need an API key for the ARM db.
-                    You can get one for free from <a href="https://1337server.pythonanywhere.com/request/key">here</a>.
-                    <br>You will need to add the API key to your arm.yaml
-                </p>
-                <p>By clicking "I understand" you agree to submitting all dvd entries from your own personal database to the ARM API.
-                <br>
-                No personal information is tracked, only the dvd's crc64, Title, Year, imdb id, hasnicetitle and the disc label
-                <br>
-                These are used to help others more easily identify dvds without the need for an external api or any user input.</p>
-            <form id="form1" name="form1" action="send_movies?s=1">
-                <input class="form-control" name="s" value="1" hidden>
-                <button class="btn btn-secondary btn-lg btn-block" form="form1" type="submit">I understand</button>
-
-            </form>
+{% block content %}
+    <div class="page-head">
+        <div>
+            <h1>Share disc IDs with the ARM API</h1>
+            <p class="lede">Help other ARM users identify discs without a metadata lookup.</p>
         </div>
     </div>
-</div>
+    <section class="panel">
+        <div class="panel-body">
+            <p>ARM sends every DVD in your database to the shared ARM API. For each disc it sends the CRC64, title, year,
+                IMDb ID, whether the title was clean, and the disc label. Nothing else about you or your library is sent.</p>
+            <p>You need a free API key, set in arm.yaml.
+                <a href="https://1337server.pythonanywhere.com/request/key" target="_blank" rel="noopener">Request a key</a></p>
+            <div class="alert alert-warning" role="note">
+                <p class="alert-heading">With a large database this takes a long time. Keep this page open until it finishes.</p>
+            </div>
+            <form id="form1" name="form1" action="send_movies" class="d-flex justify-content-end mt-3">
+                <input name="s" value="1" hidden>
+                <a class="btn btn-secondary mr-2" href="index">Cancel</a>
+                <button class="btn btn-primary" type="submit">Send my disc IDs</button>
+            </form>
+        </div>
+    </section>
 {% endblock %}

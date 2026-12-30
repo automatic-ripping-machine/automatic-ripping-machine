@@ -1,36 +1,39 @@
 {% block ripper %}
-    <div class="tab-pane active pt-5" id="home" role="tabpanel" aria-labelledby="home-tab">
-        <div class="card-deck">
-            <!--Left Card-->
-            <div class="card">
-                <div class="card-header">Server details</div>
-                <div class="card-body col">
-                    <ul class="list-group list-group-flush">
-                        <li class="list-group-item">
-                            Datetime: {{ stats['server_datetime'] }} <br>
-                            Timezone: {{ stats['server_timezone'] }}
-                        </li>
-                        <li class="list-group-item">
-                            Python version: <code>{{ stats['python_version'] }}</code><br>
-                            A.R.M version: <code>{{ stats['arm_version_local'] }}</code><br>
-                            {% if not stats['updated'] %}
-                                <i>&nbsp;<a href="https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki/Docker-Upgrading" target="_blank">Update available</a>,
-                                    Version:</i> <code>{{ stats['arm_version_remote'] }}</code><br>
-                            {% endif %}
-                            Current git version: <code>{{ stats['git_commit'] }}</code><br>
-                        </li>
-                        <!-- Rip stats -->
-                        <li class="list-group-item">
-                            Total rips: <code>{{ stats['total_rips'] }}</code><br>
-                            Movies ripped: <code>{{ stats['movies_ripped'] }}</code><br>
-                            Series ripped: <code>{{ stats['series_ripped'] }}</code><br>
-                            Audio ripped: <code>{{ stats['cds_ripped'] }}</code>
-                        </li>
-                    </ul>
+    <div class="tab-pane active" id="home" role="tabpanel" aria-labelledby="home-tab">
+        <div class="detail-sections">
+            <section class="panel">
+                <div class="panel-head"><h2>This install</h2></div>
+                <div class="panel-body">
+                    {% if not stats['updated'] %}
+                        <div class="alert alert-info mb-3" role="status">
+                            <p class="alert-heading">ARM {{ stats['arm_version_remote'] }} is available.
+                                <a href="https://github.com/automatic-ripping-machine/automatic-ripping-machine/wiki/Docker-Upgrading" target="_blank" rel="noopener">How to upgrade</a></p>
+                        </div>
+                    {% endif %}
+                    <dl class="kv">
+                        <dt>ARM version</dt><dd><code>{{ stats['arm_version_local'] }}</code></dd>
+                        <dt>Git commit</dt><dd><code>{{ stats['git_commit'] }}</code></dd>
+                        <dt>Python</dt><dd><code>{{ stats['python_version'] }}</code></dd>
+                        <dt>Server time</dt><dd>{{ stats['server_datetime'] }}</dd>
+                        <dt>Time zone</dt><dd>{{ stats['server_timezone'] }}</dd>
+                    </dl>
                 </div>
-            </div>
-            <!--Right Card-->
-            {% include 'settings/drives.html' %}
+            </section>
+            <section class="panel">
+                <div class="panel-head">
+                    <h2>Rips so far</h2>
+                    <a class="small" href="history">History</a>
+                </div>
+                <div class="panel-body">
+                    <dl class="kv">
+                        <dt>All jobs</dt><dd>{{ stats['total_rips'] }}</dd>
+                        <dt>Movies</dt><dd>{{ stats['movies_ripped'] }}</dd>
+                        <dt>Series</dt><dd>{{ stats['series_ripped'] }}</dd>
+                        <dt>Audio CDs</dt><dd>{{ stats['cds_ripped'] }}</dd>
+                        <dt>Failed</dt><dd>{{ stats['no_failed_jobs'] }}</dd>
+                    </dl>
+                </div>
+            </section>
         </div>
     </div>
 {% endblock %}

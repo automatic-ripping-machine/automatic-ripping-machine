@@ -1,6 +1,6 @@
 /*jshint multistr: true */
 /*jshint esversion: 6 */
-/*global $:false, jQuery:false */
+/*global $:false, jQuery:false, escapeHtml:false */
 /* jshint node: true */
 /* jshint strict: false */
 
@@ -10,9 +10,72 @@ const DB_FAIL_BTN_ID = "#save-get-failed";
 const MSG_1_ID = "#message1 .alert-heading";
 const SEARCH_BOX_ID = "#searchquery";
 const MODAL_TITLE = ".modal-title";
-const CARD_DECK = ".card-deck";
+const CARD_DECK = "#jobGrid";
 const SUCCESS_CLASS = "alert-success";
 const MODAL_FOOTER = ".modal-footer";
+
+// Circumference of the progress track in the disc ring (r = 36)
+const DISC_TRACK = 226.19;
+
+const STATUS_LABELS = {
+    active: "Starting",
+    ripping: "Ripping",
+    info: "Reading disc",
+    waiting: "Waiting",
+    waiting_transcode: "Queued to transcode",
+    transcoding: "Transcoding",
+    success: "Done",
+    fail: "Failed",
+};
+
+/**
+ * True when the api gave us a real value, not a stringified None/N/A
+ * @param value
+ * @returns {boolean}
+ */
+function hasValue(value) {
+    return value !== undefined && value !== null && value !== "" && value !== "None" && value !== "N/A" && value !== "-1";
+}
+
+function statusLabel(status) {
+    return STATUS_LABELS[status] || (hasValue(status) ? status.charAt(0).toUpperCase() + status.slice(1) : "Unknown");
+}
+
+/**
+ * Status pill markup
+ * @param {String} status   job.status
+ * @param {String} id       element id, so jobRefresh can update it
+ */
+function statusPill(status, id) {
+    return `<span class="status" ${id ? `id="${id}"` : ""} data-status="${escapeHtml(status)}" title="${escapeHtml(status)}">${escapeHtml(statusLabel(status))}</span>`;
+}
+
+/**
+ * The disc ring: a disc whose data area fills as the job progresses.
+ * With no percentage the ring spins while the drive works.
+ * @param {String} status   job.status
+ * @param {Number|null} pct 0-100, or null when unknown
+ * @param {String} id       element id prefix
+ */
+function discRing(status, pct, id) {
+    const known = pct !== null && pct !== undefined && !isNaN(pct);
+    const value = known ? Math.max(0, Math.min(100, Number(pct))) : 0;
+    const offset = known ? DISC_TRACK * (1 - value / 100) : 0;
+    const label = known ? `${Math.round(value)}%` : "";
+    return `<div class="disc${known ? "" : " indeterminate"}" ${id ? `id="${id}"` : ""} data-status="${escapeHtml(status)}"
+                 role="progressbar" aria-valuemin="0" aria-valuemax="100" ${known ? `aria-valuenow="${value}"` : ""}
+                 aria-label="${known ? `${Math.round(value)} percent` : "Working"}">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="disc-face" cx="50" cy="50" r="48"/>
+            <circle class="disc-groove" cx="50" cy="50" r="44"/>
+            <circle class="disc-track" cx="50" cy="50" r="36"/>
+            <circle class="disc-burn" cx="50" cy="50" r="36" stroke-dasharray="${DISC_TRACK}" stroke-dashoffset="${offset}"/>
+            <circle class="disc-hub" cx="50" cy="50" r="17"/>
+            <circle class="disc-hole" cx="50" cy="50" r="6"/>
+        </svg>
+        <span class="disc-label">${label}</span>
+    </div>`;
+}
 
 function getRipperName(job, idsplit) {
     let ripperName;
@@ -28,166 +91,246 @@ function getRipperName(job, idsplit) {
     return ripperName;
 }
 
-function addJobItem(job, authenticated) {
-    // Local server or remote
-    const idsplit = job.job_id.split("_");
-    console.log(`${idsplit[1]} - ${idsplit[0]}`)
-    //Start creating the card with job id and header title
-    let x = `<div class="col-md-4" id="jobId${job.job_id}"><div class="card m-3  mx-auto" style="min-height: 420px;">`;
-    x += `<div class="card-header row no-gutters justify-content-center"><strong id="jobId${job.job_id}_header">${titleManual(job)}</strong></div>`;
-    // Main holder for the 3 sections of info - includes 1 section (Poster img)
-    // We need to check if idsplit is undefined, database page doesn't have splitid's
-    if (idsplit[1] === undefined) {
-        x += `<div class="row no-gutters"><div class="col-lg-4"><a href="/jobdetail?job_id=${job.job_id}">${posterCheck(job)}</a></div>`;
-    } else {
-        x += `<div class="row no-gutters"><div class="col-lg-4"><a href="${job.server_url}/jobdetail?job_id=${idsplit[1]}">${posterCheck(job)}</a></div>`;
-    }
-    // Section 2 (Middle)  Contains Job info (status, type, device, start time, progress)
-    x += buildMiddleSection(job);
-    x += buildRightSection(job, idsplit, authenticated);
-    // Close Job.card
-    x += "</div></div></div></div></div></div></div>";
-    return x;
+function titleManual(job) {
+    const title = hasValue(job.title_manual) ? job.title_manual : (hasValue(job.title) ? job.title : "Untitled disc");
+    return hasValue(job.year) ? `${title} (${job.year})` : title;
 }
 
-function transcodingCheck(job) {
-    let x = "";
-    if (job.status === "transcoding" && job.stage !== "" && job.progress || job.disctype === "music" && job.stage !== "") {
-        x += `<div id="jobId${job.job_id}_stage"><strong>Stage: </strong>${job.stage}</div>`;
-        x += `<div id="jobId${job.job_id}_progress" >`;
-        x += `<div class="progress">
-                <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar"
-                aria-valuenow="${job.progress_round}" aria-valuemin="0" aria-valuemax="100"
-                style="width: ${job.progress_round}%; background-color: #cbcbcb;">
-                    <small class="justify-content-center d-flex position-absolute w-100" style="color: black; z-index: 2;">
-                        ${job.progress}%
-                    </small>
-                </div>
-              </div></div>`;
-        x += `<div id="jobId${job.job_id}_eta"><strong>ETA: </strong>${job.eta}</div>`;
-        x += `<div id="jobId${job.job_id}_cur_fps"><strong>CUR FPS: </strong>${job.cur_fps}</div>`;
-        x += `<div id="jobId${job.job_id}_avg_fps"><strong>AVG FPS: </strong>${job.avg_fps}</div>`;
+function posterSrc(job) {
+    if (hasValue(job.poster_url)) {
+        return job.poster_url;
     }
-    // YYYY-MM-DD
-    const d = new Date(Date.parse(job.start_time));
-    const datestring = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
-
-    x += `<strong>Start Date:</strong> ${datestring}<br>`;
-    x += `<strong>Start Time:</strong> ${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}<br>`;
-    x += `<strong>Job Time:</strong> ${job.job_length === undefined ? "Ongoing" : job.job_length}<br>`;
-    return x;
-}
-
-function musicCheck(job, idsplit) {
-    let x = "";
-    if (job.video_type !== "Music") {
-        x = `<a href="titlesearch?job_id=${idsplit[1]}" class="btn btn-primary">Title Search</a>
-             <a href="customTitle?job_id=${idsplit[1]}" class="btn btn-primary">Custom Title</a>
-             <a href="changeparams?config_id=${idsplit[1]}" class="btn btn-primary">Edit Settings</a>`;
-    }
-    return x;
+    return job.video_type === "Music" ? "/static/img/poster-music.svg" : "/static/img/poster-blank.svg";
 }
 
 function posterCheck(job) {
-    let x;
-    let image;
-    if (job.poster_url !== "None" && job.poster_url !== "N/A") {
-        x = `<img id="jobId${job.job_id}_poster_url" alt="poster img" src="${job.poster_url}" width="240px" class="img-thumbnail">`;
-    } else {
-        if (job.video_type === "Music") {
-            image = 'music.png';
-        } else {
-            image = 'none.png';
-        }
-        x = `<img id="jobId${job.job_id}_poster_url" alt="poster img" src="/static/img/${image}" width="240px" class="img-thumbnail">`;
-    }
-    return x;
+    return `<img id="jobId${job.job_id}_poster_url" alt="" loading="lazy" src="${escapeHtml(posterSrc(job))}">`;
 }
 
-function titleManual(job) {
-    let x;
-    if (job.title_manual !== "None") {
-        x = `${job.title_manual}(${job.year})`;
-    } else {
-        x = `${job.title}(${job.year})`;
+/**
+ * Progress section: disc ring plus the encoder readout. Empty when the job has nothing to report.
+ * @param job
+ * @returns {string}
+ */
+function progressSection(job) {
+    const rippingWithProgress = job.status === "ripping" && hasValue(job.stage) && hasValue(job.progress);
+    const reporting = job.status === "transcoding" || rippingWithProgress || (job.disctype === "music" && hasValue(job.stage));
+    const working = ["ripping", "transcoding", "info", "active"].includes(job.status);
+    if (!reporting && !working) {
+        return "";
     }
-    return x;
-}
-
-function buildMiddleSection(job) {
-    let x;
-    x = "<div class=\"col-lg-4\"><div class=\"card-body px-1 py-1\">";
-    x += `<div id="jobId${job.job_id}_year"><strong>Year: </strong>${job.year}</div>`;
-    x += `<div id="jobId${job.job_id}_video_type"><strong>Type: </strong>${job.video_type}</div>`;
-    x += `<div id="jobId${job.job_id}_devpath"><strong>Device: </strong>${job.devpath}</div>`;
-    x += `<div><strong>Status: </strong><img id="jobId${job.job_id}_status" 
-                               src="static/img/${job.status}.png" height="20px" alt="${job.status}" title="${job.status}"></div>`;
-    x += `<div id="jobId${job.job_id}_progress_section">${transcodingCheck(job)}</div></div></div>`;
-    return x;
-}
-
-function buildRightSection(job, idsplit, authenticated) {
-    let x;
-    // idsplit[1] should only be undefined on the /database page
-    if (idsplit[1] === undefined) {
-        console.log("idsplit undefined... fixing");
-        idsplit[0] = "0";
-        idsplit[1] = job.job_id
-    } else {
-        console.log(`idsplit ${idsplit[0]} - ${idsplit[1]}`);
-    }
-    // Section 3 (Right Top) Contains Config.values
-    x = "<div class=\"col-lg-4\"><div class=\"card-body px-1 py-1\">";
-    x += `<div id="jobId${job.job_id}_RIPPER"><strong>Ripper: </strong>${getRipperName(job, idsplit)}</div>`;
-    x += `<div id="jobId${job.job_id}_RIPMETHOD"><strong>Rip Method: </strong>${job.config.RIPMETHOD}</div>`;
-    x += `<div id="jobId${job.job_id}_MAINFEATURE"><strong>Main Feature: </strong>${job.config.MAINFEATURE}</div>`;
-    x += `<div id="jobId${job.job_id}_MINLENGTH"><strong>Min Length: </strong>${job.config.MINLENGTH}</div>`;
-    x += `<div id="jobId${job.job_id}_MAXLENGTH"><strong>Max Length: </strong>${job.config.MAXLENGTH}</div>`;
-    x += "</div>";
-    // Section 3 (Right Bottom) Contains Buttons for arm json api
-    // Only show when authenticated
-    x += `<div class="card-body px-2 py-1">`;
-    if (authenticated === true) {
-        x += `<div class="btn-group-vertical" role="group" aria-label="buttons" ${idsplit[0] !== "0" ? "style=\"display: none;\"" : ""}>
-              <button type="button" class="btn btn-primary" data-toggle="modal" data-target="#exampleModal" data-type="abandon" data-jobid="${idsplit[1]}" 
-              data-href="json?job=${idsplit[1]}&mode=abandon">Abandon Job</button>
-              <a href="logs?logfile=${job.logfile}&mode=full" class="btn btn-primary">View logfile</a>`;
-        x += musicCheck(job, idsplit);
-        x += `<button type="button" class="btn btn-primary" data-toggle="modal" data-target="#exampleModal" data-type="fixperms" 
-              data-jobid="${idsplit[1]}" data-href="json?mode=fixperms&job=${idsplit[1]}">Fix Permissions</button>`;
-        x += `</div>`;
-    }
+    const pct = hasValue(job.progress) ? parseFloat(job.progress) : null;
+    let x = discRing(job.status, pct, `jobId${job.job_id}_disc`);
+    x += `<div class="readout">`;
+    x += `<div class="stage" id="jobId${job.job_id}_stage">${escapeHtml(reporting ? stageText(job) : statusLabel(job.status))}</div>`;
+    x += `<div class="eta" id="jobId${job.job_id}_eta">${escapeHtml(etaText(job.eta))}</div>`;
+    x += `<div class="fps" id="jobId${job.job_id}_fps">${fpsText(job)}</div>`;
     x += `</div>`;
     return x;
 }
 
+/**
+ * HandBrake reports "00h21m14s"; show "21m 14s left"
+ * @param eta
+ * @returns {string}
+ */
+function etaText(eta) {
+    if (!hasValue(eta) || eta === "Unknown") {
+        return "";
+    }
+    const m = String(eta).match(/^(\d+)h(\d+)m(\d+)s$/);
+    if (!m) {
+        return `${eta} left`;
+    }
+    const h = parseInt(m[1], 10);
+    const min = parseInt(m[2], 10);
+    const sec = parseInt(m[3], 10);
+    if (h > 0) {
+        return `${h}h ${min}m left`;
+    }
+    return min > 0 ? `${min}m ${sec}s left` : `${sec}s left`;
+}
+
+/**
+ * What the drive or encoder is doing right now
+ * @param job
+ * @returns {string}
+ */
+function stageText(job) {
+    if (!hasValue(job.stage) || /^\d{6,}$/.test(job.stage)) {
+        return statusLabel(job.status);
+    }
+    if (/^\d+ of \d+$/.test(job.stage)) {
+        return `${statusLabel(job.status)}, task ${job.stage}`;
+    }
+    return job.stage;
+}
+
+function fpsText(job) {
+    if (!hasValue(job.cur_fps)) {
+        return "";
+    }
+    return `${escapeHtml(job.cur_fps)} fps${hasValue(job.avg_fps) ? `, avg ${escapeHtml(job.avg_fps)}` : ""}`;
+}
+
+function factValue(value) {
+    if (value === true || value === "True") {
+        return "Yes";
+    }
+    if (value === false || value === "False") {
+        return "No";
+    }
+    return value;
+}
+
+function fact(id, label, value) {
+    value = factValue(value);
+    return `<div><dt>${label}</dt><dd ${id ? `id="${id}"` : ""}>${hasValue(value) ? escapeHtml(value) : "Not set"}</dd></div>`;
+}
+
+function startedText(job) {
+    const d = new Date(Date.parse(job.start_time));
+    if (isNaN(d.getTime())) {
+        return "";
+    }
+    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    return `${date} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function factsList(job, idsplit) {
+    const p = `jobId${job.job_id}`;
+    let x = `<dl class="facts">`;
+    x += fact(`${p}_video_type`, "Type", job.video_type);
+    x += fact(`${p}_devpath`, "Drive", job.devpath);
+    x += fact(null, "Started", startedText(job));
+    x += fact(null, "Run time", hasValue(job.job_length) ? job.job_length : "Running");
+    if (job.config && typeof job.config === "object") {
+        x += fact(`${p}_RIPMETHOD`, "Rip method", job.config.RIPMETHOD);
+        x += fact(`${p}_MAINFEATURE`, "Main feature only", job.config.MAINFEATURE);
+        x += fact(`${p}_MINLENGTH`, "Min length (s)", job.config.MINLENGTH);
+        x += fact(`${p}_MAXLENGTH`, "Max length (s)", job.config.MAXLENGTH);
+    }
+    const ripper = getRipperName(job, idsplit);
+    if (ripper && ripper !== "Local") {
+        x += fact(`${p}_RIPPER`, "Ripper", ripper);
+    }
+    x += `</dl>`;
+    return x;
+}
+
+function musicCheck(job, idsplit) {
+    if (job.video_type === "Music") {
+        return "";
+    }
+    return `<a href="titlesearch?job_id=${idsplit[1]}" class="btn btn-secondary btn-sm">Search title</a>
+            <a href="customTitle?job_id=${idsplit[1]}" class="btn btn-secondary btn-sm">Set title</a>
+            <a href="changeparams?config_id=${idsplit[1]}" class="btn btn-secondary btn-sm">Rip settings</a>`;
+}
+
+function actionButtons(job, idsplit, mode) {
+    const id = idsplit[1];
+    const log = encodeURIComponent(job.logfile || "");
+    if (mode === "database") {
+        return `<div class="job-actions">
+            <button type="button" class="btn btn-secondary btn-sm" data-toggle="modal" data-target="#exampleModal" data-type="log"
+                    data-jobid="${id}" data-href="json?logfile=${log}&mode=full&job=${id}">Show log</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-toggle="modal" data-target="#exampleModal" data-type="fixperms"
+                    data-jobid="${id}" data-href="json?mode=fixperms&job=${id}">Fix permissions</button>
+            <button type="button" class="btn btn-quiet-danger btn-sm push" data-toggle="modal" data-target="#exampleModal" data-type="abandon"
+                    data-jobid="${id}" data-href="json?job=${id}&mode=abandon">Abandon</button>
+            <button type="button" class="btn btn-quiet-danger btn-sm" data-toggle="modal" data-target="#exampleModal" data-type="delete"
+                    data-jobid="${id}" data-href="json?job=${id}&mode=delete">Delete</button>
+        </div>`;
+    }
+    // Buttons only work against the local ARM, so hide them for jobs from child servers
+    if (idsplit[0] !== "0") {
+        return "";
+    }
+    return `<div class="job-actions">
+        <a href="logs?logfile=${log}&mode=full" class="btn btn-primary btn-sm">View log</a>
+        ${musicCheck(job, idsplit)}
+        <button type="button" class="btn btn-secondary btn-sm" data-toggle="modal" data-target="#exampleModal" data-type="fixperms"
+                data-jobid="${id}" data-href="json?mode=fixperms&job=${id}">Fix permissions</button>
+        <button type="button" class="btn btn-quiet-danger btn-sm push" data-toggle="modal" data-target="#exampleModal" data-type="abandon"
+                data-jobid="${id}" data-href="json?job=${id}&mode=abandon">Abandon</button>
+    </div>`;
+}
+
+/**
+ * Build a job card
+ * @param job               job object from the json api
+ * @param {boolean} authenticated  show the action buttons
+ * @param {Object} opts     {actions: "database"} for the database page action set
+ * @returns {string}
+ */
+function addJobItem(job, authenticated, opts) {
+    opts = opts || {};
+    // Local server or remote: home page ids are "<server>_<job>", database ids are plain
+    const idsplit = String(job.job_id).split("_");
+    if (idsplit[1] === undefined) {
+        idsplit[1] = idsplit[0];
+        idsplit[0] = "0";
+    }
+    const base = job.server_url ? job.server_url : "";
+    const detail = `${base}/jobdetail?job_id=${idsplit[1]}`;
+    let x = `<article class="job" id="jobId${job.job_id}" data-status="${escapeHtml(job.status)}">`;
+    x += `<a class="job-poster${job.video_type === "Music" ? " square" : ""}" href="${detail}" tabindex="-1" aria-hidden="true">${posterCheck(job)}</a>`;
+    x += `<div class="job-main">`;
+    x += `<header class="job-head"><div>
+            <h3 class="job-title"><a href="${detail}" id="jobId${job.job_id}_header">${escapeHtml(titleManual(job))}</a></h3>
+            ${hasValue(job.label) ? `<p class="job-sub">Disc label ${escapeHtml(job.label)}</p>` : ""}
+          </div>${statusPill(job.status, `jobId${job.job_id}_status`)}</header>`;
+    x += `<div class="job-progress" id="jobId${job.job_id}_progress_section">${progressSection(job)}</div>`;
+    x += factsList(job, idsplit);
+    if (authenticated === true) {
+        x += actionButtons(job, idsplit, opts.actions);
+    }
+    x += `</div></article>`;
+    return x;
+}
 
 function updateModal(modal, modalTitle = "", modalBody = "") {
+    let confirm = "Confirm";
+    let danger = false;
     switch (actionType) {
         case "abandon":
-            modalTitle = "Abandon This Job ?";
-            modalBody = "This item will be set to abandoned. You cannot set it back to active! Are you sure?";
+            modalTitle = "Abandon this job?";
+            modalBody = "ARM stops working on this disc and marks the job as failed. An abandoned job cannot be restarted.";
+            confirm = "Abandon job";
+            danger = true;
             break;
         case "delete":
-            modalTitle = "Delete this job forever ?";
-            modalBody = "This item will be permanently deleted and cannot be recovered. Are you sure?";
+            modalTitle = "Delete this job?";
+            modalBody = "The job and its tracks are removed from the database. Ripped files stay on disk. This cannot be undone.";
+            confirm = "Delete job";
+            danger = true;
             break;
         case "fixperms":
-            modalTitle = "Try to fix this jobs folder permissions ?";
-            modalBody = "This will try to set the chmod values from your arm.yaml. It wont always work, you may need to do this manually";
+            modalTitle = "Fix folder permissions?";
+            modalBody = "ARM applies the CHMOD and CHOWN values from arm.yaml to this job's output folder. If it fails, set them by hand on the host.";
+            confirm = "Fix permissions";
             break;
         case "search":
             modalTitle = "Search the database";
-            modalBody = `<div class="input-group mb-3"><div class="input-group-prepend"><span class="input-group-text" id="searchlabel">Search </span></div>
-                       <input type="text" class="form-control" id="searchquery" aria-label="searchquery" name="searchquery" placeholder="Search...."
-                       value="" aria-describedby="searchlabel"><div id="validationServer03Feedback" class="invalid-feedback">Search string too short.</div></div>`;
+            modalBody = `<label for="searchquery">Title</label>
+                       <input type="search" class="form-control" id="searchquery" name="searchquery" placeholder="At least 3 characters" value="">
+                       <div id="validationServer03Feedback" class="invalid-feedback">Type at least 3 characters.</div>`;
+            confirm = "Search";
+            break;
+        case "log":
+            modalTitle = "Show this job's log?";
+            modalBody = "The log replaces the job list on this page.";
+            confirm = "Show log";
             break;
         default:
-            modalTitle = "Do you want to leave this page ?";
-            modalBody = "To view the log file you need to leave this page. Would you like to leave ?";
+            modalTitle = "Leave this page?";
+            modalBody = "The log opens on a new page.";
+            confirm = "Open log";
     }
     modal.find(".modal-title").text(modalTitle);
     modal.find(".modal-body").html(modalBody);
+    modal.find("#save-yes").text(confirm).toggleClass("btn-danger", danger).toggleClass("btn-primary", !danger);
+    modal.find("#save-no").text("Cancel");
 }
 
 
@@ -212,28 +355,24 @@ function pingReadNotify(toastId) {
 function addToast(title, body, toastId) {
     // Get the toast timeout from UISettings
     const toast_timeout = getNotifyTimeout();
-    console.log("Notification timeout: " + toast_timeout);
 
-    const toast = `<div id="toast${toastId}" class="toast" role="alert" aria-live="assertive" aria-atomic="true" data-autohide="true" data-animation="true" data-delay="${parseInt(toast_timeout)}" style="z-index:1000">
+    const toast = `<div id="toast${toastId}" class="toast" role="status" aria-live="polite" aria-atomic="true" data-autohide="true" data-animation="true" data-delay="${parseInt(toast_timeout)}">
         <div class="toast-header">
-            <img src="static/img/success.png" class="rounded mr-2" alt="arm message" height="20px" width="20px">
-                <strong class="mr-auto">${title}</strong>
-                <small class="text-muted">just now</small>
-                <button type="button" class="ml-2 mb-1 close" data-dismiss="toast" aria-label="Close">
-                    <span aria-hidden="true">&times;</span>
-                </button>
+            <strong class="mr-auto">${escapeHtml(title)}</strong>
+            <small class="text-muted">Just now</small>
+            <button type="button" class="ml-2 close" data-dismiss="toast" aria-label="Dismiss">
+                <span aria-hidden="true">&times;</span>
+            </button>
         </div>
-        <div class="toast-body">
-            ${body}
-        </div>
+        <div class="toast-body">${escapeHtml(body)}</div>
     </div>`;
     $("#toastHolder").append(toast);
     const newToast = $(`#toast${toastId}`);
     newToast.toast('show');
     newToast.on('hidden.bs.toast', function () {
-        // do something...
-        pingReadNotify(toastId)
-    })
+        pingReadNotify(toastId);
+        newToast.remove();
+    });
 }
 
 // Get the toast timeout settings from UI Settings via JSON
@@ -246,7 +385,6 @@ function getNotifyTimeout() {
         type: "get",
         timeout: 2000,
         success: function (data) {
-            console.log("UI timeout: " + data.notify_timeout);
             notify = data.notify_timeout;
         }
     });

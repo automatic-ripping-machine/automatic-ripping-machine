@@ -1,39 +1,36 @@
 {% extends "base.html" %}
-{% block title %}Logs{% endblock %}
+{% block title %}Active rips{% endblock %}
 
-{% block nav %}{{ super() }}{% endblock %}
-
-{% block content %}  
-<div class="container">
-    <div class="row">
-        <div class="col-sm-2"></div>
-            <div class="col-sm-8" >
-                <div class="table-responsive">
-                    <table id="riptable" style="margin: 0 auto" class="table table-striped">
-                        <caption>Active Rips</caption>
-                        <thead class="tablesorterhead">    
-                            <tr style="margin: 0 auto">
-                                <th onclick="sortTable(0)">Title</th>
-                                <th onclick="sortTable(1)">Start Time</th>
-                                <th onclick="sortTable(2)">Status</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                                        {% for job in jobs %}
-                            <tr>
-                                <td class="text-nowrap"><a href="titleupdate" title="Active Rips">{{ job.title }}</a></td>
-                                <td class="text-nowrap">{{ job.start_time }}</td>
-                                <td class="text-nowrap">{{ job.status }}</td>
-                                        {% endfor %}
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            <div class="col-sm-2"></div>
+{% block content %}
+    <div class="page-head">
+        <div>
+            <h1>Active rips</h1>
+            <p class="lede">A plain list of unfinished jobs. <a href="index">Active rips</a> shows live progress.</p>
         </div>
     </div>
-</div>
-
+    <section class="panel table-panel">
+        <div class="table-scroll">
+            <table id="riptable" class="table table-hover table-stack">
+                <caption class="sr-only">Active rips</caption>
+                <thead>
+                <tr>
+                    <th scope="col">Title</th>
+                    <th scope="col">Started</th>
+                    <th scope="col">Status</th>
+                </tr>
+                </thead>
+                <tbody>
+                {% for job in jobs %}
+                    <tr>
+                        <th scope="row"><a href="jobdetail?job_id={{ job.job_id }}">{{ job.title or 'Untitled disc' }}</a></th>
+                        <td data-label="Started">{{ job.start_time }}</td>
+                        <td data-label="Status">{% include 'status_pill.html' %}</td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="3" class="text-center text-muted py-5">Nothing is ripping right now.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
 {% endblock %}
-{% block footer %}{{ super() }}{% endblock %}
-{% block js %}{{ super() }}{% endblock %}

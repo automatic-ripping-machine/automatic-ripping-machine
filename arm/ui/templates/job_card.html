@@ -1,0 +1,45 @@
+{# Server-rendered job card. Same markup as addJobItem() in common.js, with the database action set.
+   Expects `job` and `date_format` in context. #}
+{% set has_poster = job.poster_url and job.poster_url not in ['None', 'N/A'] %}
+{% set is_music = job.video_type == "Music" %}
+{% set title = job.title_manual if job.title_manual else (job.title if job.title else 'Untitled disc') %}
+<article class="job" id="jobId{{ job.job_id }}" data-status="{{ job.status }}">
+    <a class="job-poster{{ ' square' if is_music }}" href="jobdetail?job_id={{ job.job_id }}" tabindex="-1" aria-hidden="true">
+        <img loading="lazy" alt="" src="{{ job.poster_url if has_poster else url_for('static', filename='img/poster-music.svg' if is_music else 'img/poster-blank.svg') }}">
+    </a>
+    <div class="job-main">
+        <header class="job-head">
+            <div>
+                <h3 class="job-title"><a href="jobdetail?job_id={{ job.job_id }}">{{ title }}{% if job.year and job.year != 'None' %} ({{ job.year }}){% endif %}</a></h3>
+                {% if job.title_manual and job.year_auto and job.year_auto != job.year %}
+                    <p class="job-sub">ARM found {{ job.year_auto }}, you set {{ job.year }}</p>
+                {% elif job.label %}
+                    <p class="job-sub">Disc label {{ job.label }}</p>
+                {% endif %}
+            </div>
+            {% include 'status_pill.html' %}
+        </header>
+        <dl class="facts">
+            <div><dt>Type</dt><dd>{{ job.video_type or 'Not set' }}</dd></div>
+            <div><dt>Drive</dt><dd>{{ job.devpath or 'Not set' }}</dd></div>
+            <div><dt>Started</dt><dd>{{ job.start_time.strftime(date_format) if job.start_time is not none else 'Not set' }}</dd></div>
+            <div><dt>Run time</dt><dd>{{ job.job_length if job.job_length else 'Running' }}</dd></div>
+            {% if job.config %}
+                <div><dt>Rip method</dt><dd id="jobId{{ job.job_id }}_RIPMETHOD">{{ job.config.RIPMETHOD }}</dd></div>
+                <div><dt>Main feature only</dt><dd id="jobId{{ job.job_id }}_MAINFEATURE">{{ 'Yes' if job.config.MAINFEATURE else 'No' }}</dd></div>
+                <div><dt>Min length (s)</dt><dd id="jobId{{ job.job_id }}_MINLENGTH">{{ job.config.MINLENGTH }}</dd></div>
+                <div><dt>Max length (s)</dt><dd id="jobId{{ job.job_id }}_MAXLENGTH">{{ job.config.MAXLENGTH }}</dd></div>
+            {% endif %}
+        </dl>
+        <div class="job-actions">
+            <button type="button" class="btn btn-secondary btn-sm" data-toggle="modal" data-target="#exampleModal" data-type="log"
+                    data-jobid="{{ job.job_id }}" data-href="json?logfile={{ job.logfile|urlencode }}&mode=full&job={{ job.job_id }}">Show log</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-toggle="modal" data-target="#exampleModal" data-type="fixperms"
+                    data-jobid="{{ job.job_id }}" data-href="json?mode=fixperms&job={{ job.job_id }}">Fix permissions</button>
+            <button type="button" class="btn btn-quiet-danger btn-sm push" data-toggle="modal" data-target="#exampleModal" data-type="abandon"
+                    data-jobid="{{ job.job_id }}" data-href="json?job={{ job.job_id }}&mode=abandon">Abandon</button>
+            <button type="button" class="btn btn-quiet-danger btn-sm" data-toggle="modal" data-target="#exampleModal" data-type="delete"
+                    data-jobid="{{ job.job_id }}" data-href="json?job={{ job.job_id }}&mode=delete">Delete</button>
+        </div>
+    </div>
+</article>

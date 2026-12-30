@@ -1,36 +1,37 @@
 {% extends "base.html" %}
 {% block title %}Search{% endblock %}
+{% block page_class %}page-narrow{% endblock %}
 
-{% block nav %}{{ super() }}{% endblock %}
-
-{% block content %}  
-<div class="container d-flex justify-content-center">
-    <div class="row" style="flex-wrap: nowrap">
-        <form action="" method="get" novalidate>
-			{{ form.hidden_tag() }}
-			<div class="input-group mb-3">
-				<div class="input-group-prepend">
-					<span class="input-group-text" id="searchtitle">Title</span>
-				</div>
-				<input type="text" class="form-control" aria-label="searchtitle" name="title" value="{{job.title}}" aria-describedby="searchtitle">
-			    <div class="invalid-tooltip">
-					Search can't be blank
-				</div>
-				<div class="input-group-prepend">
-					<span class="input-group-text" id="basic-addon1">Year</span>
-				</div>
-				<input type="text" class="form-control" name="year" value="{{job.year}}" aria-label="year" aria-describedby="basic-addon1">
-			</div>
-			<input class="form-control" name="save" value="save" hidden>
-			<input class="form-control" name="job_id" value="{{ job.job_id }}" hidden>
-			<button class="btn btn-info btn-lg btn-block" type="submit">Search</button>
-		</form>
-	</div>
-</div>
-			{% if form.errors %}
-				{% for k in form.errors %}
-					<script>$("[name='{{k}}']").addClass("is-invalid");</script>
-				{% endfor %}
-			{% endif %}
-
+{% block content %}
+    <div class="page-head">
+        <div>
+            <h1>Search for the title</h1>
+            <p class="lede">Look up {{ job.title or 'this disc' }} in the metadata service, then pick the match to rename the job.</p>
+        </div>
+        <div class="page-actions"><a class="btn btn-secondary" href="jobdetail?job_id={{ job.job_id }}">Back to job</a></div>
+    </div>
+    <section class="panel">
+        <div class="panel-body">
+            <form action="" method="get" novalidate class="inline-form">
+                {{ form.hidden_tag() }}
+                <div class="field">
+                    <label for="title">Title</label>
+                    <input type="search" class="form-control" id="title" name="title" value="{{ job.title }}" autofocus>
+                    <div class="invalid-feedback">Enter a title to search for.</div>
+                </div>
+                <div class="field">
+                    <label for="year">Year</label>
+                    <input type="text" class="form-control" id="year" name="year" value="{{ job.year if job.year and job.year != 'None' }}" inputmode="numeric" maxlength="4">
+                </div>
+                <input name="save" value="save" hidden>
+                <input name="job_id" value="{{ job.job_id }}" hidden>
+                <button class="btn btn-primary" type="submit">Search</button>
+            </form>
+        </div>
+    </section>
+    {% if form.errors %}
+        <script>
+            {% for k in form.errors %}document.querySelector("[name='{{ k }}']").classList.add("is-invalid");{% endfor %}
+        </script>
+    {% endif %}
 {% endblock %}
