@@ -207,17 +207,26 @@ function refreshJobsComplete() {
         }
     });
 
-    $("#joblist > .job").sort(function (a, b) {
-        if (a.id === b.id) {
-            return 0;
-        }
-        return (a.id < b.id ? -1 : 1);
-    }).each(function () {
-        const elem = $(this);
-        elem.remove();
-        $(elem).appendTo("#joblist");
-    });
+    sortJobList();
     updateJobCount();
+}
+
+/**
+ * Keep job cards in id order. Cards are only moved when the order is actually wrong:
+ * moving a node restarts its CSS animations, which made the spinning disc jump on
+ * every poll.
+ */
+function sortJobList() {
+    const list = document.getElementById("joblist");
+    if (!list) {
+        return;
+    }
+    const current = Array.from(list.children).filter((el) => el.classList.contains("job"));
+    const sorted = current.slice().sort((a, b) => (a.id === b.id ? 0 : (a.id < b.id ? -1 : 1)));
+    if (sorted.every((el, i) => el === current[i])) {
+        return;
+    }
+    sorted.forEach((el) => list.appendChild(el));
 }
 
 /**

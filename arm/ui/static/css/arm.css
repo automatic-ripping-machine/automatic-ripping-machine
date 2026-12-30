@@ -873,11 +873,15 @@ textarea.form-control {
 .disc[data-status="fail"] { --st: var(--st-fail); }
 
 /* An active disc without a known percentage spins slowly, like it does in the drive */
-.disc.indeterminate .disc-burn { stroke-dasharray: 40 400; animation: spin 2.4s linear infinite; }
+/* The whole svg turns, not the arc inside it: transforms on an HTML-level box run on
+   the compositor, so the spin stays smooth while the page polls and repaints. The
+   other circles are concentric, so only the arc visibly moves. */
+.disc.indeterminate .disc-burn { stroke-dasharray: 40 400; }
+.disc.indeterminate svg { animation: spin 2.4s linear infinite; will-change: transform; }
 .disc.indeterminate .disc-label { color: var(--ink-3); }
 
 @keyframes spin {
-    to { transform: rotate(270deg); }
+    to { transform: rotate(360deg); }
 }
 
 /* ---------- Job card ---------- */
