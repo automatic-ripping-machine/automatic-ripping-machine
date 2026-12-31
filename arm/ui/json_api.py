@@ -199,6 +199,12 @@ def process_makemkv_logfile(job, job_results):
                 app.logger.debug(f"Problem processing batch position info for job {job.job_id}: {error}")
         job.stage = job_results['stage'] = current_index
         db.session.commit()
+    else:
+        current_stage = str(job.stage or "")
+        stage_is_timestamp = re.fullmatch(r"\d{10,}", current_stage)
+        if not current_stage or stage_is_timestamp:
+            job.stage = "Ripping"
+        job_results['stage'] = job.stage
 
     return job_results
 

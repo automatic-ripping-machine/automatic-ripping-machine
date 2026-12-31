@@ -105,6 +105,28 @@ class TestMakeMKVProgressParsing(unittest.TestCase):
         ])
         self.assertEqual(job.eta, "00h00m30s")
 
+    def test_timestamp_sentinel_is_not_exposed_when_prgc_leaves_log_tail(self):
+        job = _job()
+        job.stage = "179875056992"
+        progress_lines = ['PRGC:42,0,"Copying files"']
+        progress_lines.extend(f"PRGV:{index},{index},65536" for index in range(100))
+        with tempfile.TemporaryDirectory() as logpath:
+            _write_progress_log(logpath, job.job_id, progress_lines)
+            results = self._process(logpath, job)
+        self.assertEqual(results["stage"], "Ripping")
+        self.assertEqual(job.stage, "Ripping")
+
+    def test_previous_stage_is_retained_when_prgc_leaves_log_tail(self):
+        job = _job()
+        job.stage = "Copying files"
+        progress_lines = ['PRGC:42,0,"Copying files"']
+        progress_lines.extend(f"PRGV:{index},{index},65536" for index in range(100))
+        with tempfile.TemporaryDirectory() as logpath:
+            _write_progress_log(logpath, job.job_id, progress_lines)
+            results = self._process(logpath, job)
+        self.assertEqual(results["stage"], "Copying files")
+        self.assertEqual(job.stage, "Copying files")
+
 
 class TestMakeMKVBatchInfoCreation(unittest.TestCase):
     def _job(self, logpath):
