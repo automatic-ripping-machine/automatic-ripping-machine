@@ -630,6 +630,24 @@ def get_drives(job):
             yield drive
 
 
+def write_batch_info(job, process_index=1, process_count=1, append=False):
+    """
+    Write MakeMKV batch position information for the web UI.
+
+    Single-command jobs replace any stale sidecar. Per-title batches append so
+    the UI can follow each invocation of makemkvcon.
+    """
+    batch_info_file = progress_log(job) + ".batchinfo"
+    batch_info = f"BINF:{int(time())},{process_index},{process_count},0000"
+    logging.debug(f"Saving batch position info for job {job.job_id}: {batch_info}")
+    if append and os.path.exists(batch_info_file):
+        with open(batch_info_file, 'a') as f:
+            f.write(f"\n{batch_info}")
+    else:
+        with open(batch_info_file, 'w') as f:
+            f.write(batch_info)
+
+
 def makemkv_backup(job, rawpath):
     """
     Rip BluRay with Backup Method
@@ -651,6 +669,7 @@ def makemkv_backup(job, rawpath):
         rawpath,
     ]
     logging.info("Backing up disc")
+    write_batch_info(job)
     collections.deque(run(cmd, OutputType.MSG), maxlen=0)
 
 
@@ -708,6 +727,7 @@ def makemkv_mkv(job, rawpath):
             f"--minlength={job.config.MINLENGTH}",
         ]
         logging.info("Process all tracks from disc.")
+        write_batch_info(job)
         collections.deque(run(cmd, OutputType.MSG), maxlen=0)
     else:
         process_single_tracks(job, rawpath, 'auto')
@@ -792,6 +812,7 @@ def rip_mainfeature(job, track, rawpath):
         f"--minlength={job.config.MINLENGTH}",
     ]
     logging.info("Ripping main feature")
+    write_batch_info(job)
     # Possibly update db to say track was ripped
     collections.deque(run(cmd, OutputType.MSG), maxlen=0)
 
@@ -847,16 +868,7 @@ def process_single_tracks(job, rawpath, mode: str):
             rawpath,
         ]
         # Create a batch info file so the web gui can know when this process started, which track, and how many tracks
-        logging.debug(f"Saving batch position info for job {job.job_id}: "
-                      f"BINF:{int(time())},{process_index},{len(tracks_to_process)},0000"
-                      )
-        batch_info_file = logfile_base+".batchinfo"
-        if not os.path.exists(batch_info_file):
-            with open(batch_info_file, 'w') as f:
-                f.write(f"BINF:{int(time())},{process_index},{len(tracks_to_process)},0000")
-        else:
-            with open(batch_info_file, 'a') as f:
-                f.write(f"\nBINF:{int(time())},{process_index},{len(tracks_to_process)},0000")
+        write_batch_info(job, process_index, len(tracks_to_process), append=True)
 
         logging.debug("Starting to rip single track.")
         collections.deque(run(cmd, OutputType.MSG), maxlen=0)
