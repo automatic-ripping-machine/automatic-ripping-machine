@@ -23,8 +23,8 @@
                     <label for="year">Year</label>
                     <input type="text" class="form-control" id="year" name="year" value="{{ year }}" inputmode="numeric" maxlength="4">
                 </div>
-                <input name="job_id" value="{{ job_id }}" hidden>
-                <input name="save" value="save" hidden>
+                <input type="hidden" name="job_id" value="{{ job_id }}">
+                <input type="hidden" name="save" value="save">
                 <button class="btn btn-primary" type="submit">Search again</button>
             </form>
         </div>

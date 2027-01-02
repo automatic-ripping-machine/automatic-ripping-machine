@@ -16,15 +16,15 @@
                 {{ form.hidden_tag() }}
                 <div class="field">
                     <label for="title">Title</label>
-                    <input type="search" class="form-control" id="title" name="title" value="{{ job.title }}" autofocus>
+                    <input type="search" class="form-control" id="title" name="title" value="{{ job.title }}">
                     <div class="invalid-feedback">Enter a title to search for.</div>
                 </div>
                 <div class="field">
                     <label for="year">Year</label>
                     <input type="text" class="form-control" id="year" name="year" value="{{ job.year if job.year and job.year != 'None' }}" inputmode="numeric" maxlength="4">
                 </div>
-                <input name="save" value="save" hidden>
-                <input name="job_id" value="{{ job.job_id }}" hidden>
+                <input type="hidden" name="save" value="save">
+                <input type="hidden" name="job_id" value="{{ job.job_id }}">
                 <button class="btn btn-primary" type="submit">Search</button>
             </form>
         </div>

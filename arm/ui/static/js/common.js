@@ -58,7 +58,7 @@ function statusPill(status, id) {
  * @param {String} id       element id prefix
  */
 function discRing(status, pct, id) {
-    const known = pct !== null && pct !== undefined && !isNaN(pct);
+    const known = pct !== null && pct !== undefined && !Number.isNaN(Number(pct));
     const value = known ? Math.max(0, Math.min(100, Number(pct))) : 0;
     const offset = known ? DISC_TRACK * (1 - value / 100) : 0;
     const label = known ? `${Math.round(value)}%` : "";
@@ -119,7 +119,7 @@ function progressSection(job) {
     if (!reporting && !working) {
         return "";
     }
-    const pct = hasValue(job.progress) ? parseFloat(job.progress) : null;
+    const pct = hasValue(job.progress) ? Number.parseFloat(job.progress) : null;
     let x = discRing(job.status, pct, `jobId${job.job_id}_disc`);
     x += `<div class="readout">`;
     x += `<div class="stage" id="jobId${job.job_id}_stage">${escapeHtml(reporting ? stageText(job) : statusLabel(job.status))}</div>`;
@@ -142,9 +142,9 @@ function etaText(eta) {
     if (!m) {
         return `${eta} left`;
     }
-    const h = parseInt(m[1], 10);
-    const min = parseInt(m[2], 10);
-    const sec = parseInt(m[3], 10);
+    const h = Number.parseInt(m[1], 10);
+    const min = Number.parseInt(m[2], 10);
+    const sec = Number.parseInt(m[3], 10);
     if (h > 0) {
         return `${h}h ${min}m left`;
     }
@@ -190,7 +190,7 @@ function fact(id, label, value) {
 
 function startedText(job) {
     const d = new Date(Date.parse(job.start_time));
-    if (isNaN(d.getTime())) {
+    if (Number.isNaN(d.getTime())) {
         return "";
     }
     const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -356,7 +356,7 @@ function addToast(title, body, toastId) {
     // Get the toast timeout from UISettings
     const toast_timeout = getNotifyTimeout();
 
-    const toast = `<div id="toast${toastId}" class="toast" role="status" aria-live="polite" aria-atomic="true" data-autohide="true" data-animation="true" data-delay="${parseInt(toast_timeout)}">
+    const toast = `<div id="toast${toastId}" class="toast" role="status" aria-live="polite" aria-atomic="true" data-autohide="true" data-animation="true" data-delay="${Number.parseInt(toast_timeout, 10)}">
         <div class="toast-header">
             <strong class="mr-auto">${escapeHtml(title)}</strong>
             <small class="text-muted">Just now</small>

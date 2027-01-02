@@ -9,7 +9,7 @@
             {{ form.hidden_tag() }}
             <div class="field">
                 <label for="username">Username</label>
-                <input type="text" class="form-control" id="username" name="username" autocomplete="username" autofocus required>
+                <input type="text" class="form-control" id="username" name="username" autocomplete="username" required>
                 {% for error in form.username.errors %}<p class="hint text-danger">{{ error }}</p>{% endfor %}
             </div>
             <div class="field">
@@ -17,7 +17,7 @@
                 <input type="password" class="form-control" id="password" name="password" autocomplete="current-password" required>
                 {% for error in form.password.errors %}<p class="hint text-danger">{{ error }}</p>{% endfor %}
             </div>
-            <input name="save" value="save" hidden>
+            <input type="hidden" name="save" value="save">
             <button class="btn btn-primary btn-block btn-lg" type="submit">Log in</button>
         </form>
     </section>

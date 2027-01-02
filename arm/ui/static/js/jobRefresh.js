@@ -74,7 +74,7 @@ function updateProgress(job, oldJob) {
         return;
     }
     if (knownNow && (job.progress !== oldJob.progress || job.progress_round !== oldJob.progress_round)) {
-        const pct = Math.max(0, Math.min(100, parseFloat(job.progress)));
+        const pct = Math.max(0, Math.min(100, Number.parseFloat(job.progress)));
         const burn = disc.querySelector(".disc-burn");
         if (burn) {
             burn.setAttribute("stroke-dashoffset", String(DISC_TRACK * (1 - pct / 100)));

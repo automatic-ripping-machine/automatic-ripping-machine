@@ -15,14 +15,14 @@
             <form action="" method="get" novalidate class="inline-form">
                 <div class="field">
                     <label for="title">Title</label>
-                    <input type="text" class="form-control" id="title" name="title" value="{{ job.title if job.title else '' }}" autofocus>
+                    <input type="text" class="form-control" id="title" name="title" value="{{ job.title if job.title else '' }}">
                     <div class="invalid-feedback">Enter a title.</div>
                 </div>
                 <div class="field">
                     <label for="year">Year</label>
                     <input type="text" class="form-control" id="year" name="year" value="{{ job.year if job.year and job.year != 'None' else '' }}" inputmode="numeric" maxlength="4">
                 </div>
-                <input name="job_id" value="{{ job.job_id }}" hidden>
+                <input type="hidden" name="job_id" value="{{ job.job_id }}">
                 <button class="btn btn-primary" type="submit">Save title</button>
             </form>
         </div>
