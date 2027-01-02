@@ -47,7 +47,7 @@
                 <thead>
                 <tr>
                     <th scope="col">Title</th>
-                    <th scope="col">Started</th>
+                    <th scope="col" class="sorter-text">Started</th>
                     <th scope="col">Run time</th>
                     <th scope="col">Status</th>
                     <th scope="col">Log</th>
@@ -90,7 +90,7 @@
     <script>
         $(document).ready(function () {
             $("#historyTable").tablesorter({
-                textExtraction: function (node) { return node.getAttribute("data-sort") || $(node).text(); }
+                textExtraction: function (node) { return node.dataset.sort || $(node).text(); }
             });
         });
     </script>
