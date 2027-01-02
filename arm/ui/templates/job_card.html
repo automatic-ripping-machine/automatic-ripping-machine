@@ -23,7 +23,7 @@
             <div><dt>Type</dt><dd>{{ job.video_type or 'Not set' }}</dd></div>
             <div><dt>Drive</dt><dd>{{ job.devpath or 'Not set' }}</dd></div>
             <div><dt>Started</dt><dd>{{ job.start_time.strftime(date_format) if job.start_time is not none else 'Not set' }}</dd></div>
-            <div><dt>Run time</dt><dd>{{ job.job_length if job.job_length else 'Running' }}</dd></div>
+            <div><dt>Run time</dt><dd>{{ job.job_length if job.job_length else ('Not recorded' if job.status in ['success', 'fail'] else 'Running') }}</dd></div>
             {% if job.config %}
                 <div><dt>Rip method</dt><dd id="jobId{{ job.job_id }}_RIPMETHOD">{{ job.config.RIPMETHOD }}</dd></div>
                 <div><dt>Main feature only</dt><dd id="jobId{{ job.job_id }}_MAINFEATURE">{{ 'Yes' if job.config.MAINFEATURE else 'No' }}</dd></div>

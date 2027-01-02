@@ -203,7 +203,7 @@ function factsList(job, idsplit) {
     x += fact(`${p}_video_type`, "Type", job.video_type);
     x += fact(`${p}_devpath`, "Drive", job.devpath);
     x += fact(null, "Started", startedText(job));
-    x += fact(null, "Run time", hasValue(job.job_length) ? job.job_length : "Running");
+    x += fact(null, "Run time", hasValue(job.job_length) ? job.job_length : (["success", "fail"].includes(job.status) ? "Not recorded" : "Running"));
     if (job.config && typeof job.config === "object") {
         x += fact(`${p}_RIPMETHOD`, "Rip method", job.config.RIPMETHOD);
         x += fact(`${p}_MAINFEATURE`, "Main feature only", job.config.MAINFEATURE);
