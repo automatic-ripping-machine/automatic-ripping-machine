@@ -764,8 +764,10 @@ textarea.form-control {
 }
 
 /* tablesorter sort cue */
-.tablesorter-header { cursor: pointer; }
+.tablesorter-header { cursor: pointer; white-space: nowrap; }
 .tablesorter-header:hover { color: var(--ink); }
+/* tablesorter wraps the header text in a block div; keep the arrow on the same line */
+.tablesorter-header-inner { display: inline; }
 .tablesorter-headerAsc::after { content: " \2191"; color: var(--accent); }
 .tablesorter-headerDesc::after { content: " \2193"; color: var(--accent); }
 .sorter-false { cursor: default; }
