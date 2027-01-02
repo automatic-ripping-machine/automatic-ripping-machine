@@ -47,7 +47,8 @@ function statusLabel(status) {
  * @param {String} id       element id, so jobRefresh can update it
  */
 function statusPill(status, id) {
-    return `<span class="status" ${id ? `id="${id}"` : ""} data-status="${escapeHtml(status)}" title="${escapeHtml(status)}">${escapeHtml(statusLabel(status))}</span>`;
+    const idAttr = id ? `id="${id}"` : "";
+    return `<span class="status" ${idAttr} data-status="${escapeHtml(status)}" title="${escapeHtml(status)}">${escapeHtml(statusLabel(status))}</span>`;
 }
 
 /**
@@ -62,8 +63,10 @@ function discRing(status, pct, id) {
     const value = known ? Math.max(0, Math.min(100, Number(pct))) : 0;
     const offset = known ? DISC_TRACK * (1 - value / 100) : 0;
     const label = known ? `${Math.round(value)}%` : "";
-    return `<div class="disc${known ? "" : " indeterminate"}" ${id ? `id="${id}"` : ""} data-status="${escapeHtml(status)}"
-                 role="progressbar" aria-valuemin="0" aria-valuemax="100" ${known ? `aria-valuenow="${value}"` : ""}
+    const idAttr = id ? `id="${id}"` : "";
+    const nowAttr = known ? `aria-valuenow="${value}"` : "";
+    return `<div class="disc${known ? "" : " indeterminate"}" ${idAttr} data-status="${escapeHtml(status)}"
+                 role="progressbar" aria-valuemin="0" aria-valuemax="100" ${nowAttr}
                  aria-label="${known ? `${Math.round(value)} percent` : "Working"}">
         <svg viewBox="0 0 100 100" aria-hidden="true">
             <circle class="disc-face" cx="50" cy="50" r="48"/>
@@ -92,7 +95,12 @@ function getRipperName(job, idsplit) {
 }
 
 function titleManual(job) {
-    const title = hasValue(job.title_manual) ? job.title_manual : (hasValue(job.title) ? job.title : "Untitled disc");
+    let title = "Untitled disc";
+    if (hasValue(job.title_manual)) {
+        title = job.title_manual;
+    } else if (hasValue(job.title)) {
+        title = job.title;
+    }
     return hasValue(job.year) ? `${title} (${job.year})` : title;
 }
 
@@ -138,7 +146,7 @@ function etaText(eta) {
     if (!hasValue(eta) || eta === "Unknown") {
         return "";
     }
-    const m = String(eta).match(/^(\d+)h(\d+)m(\d+)s$/);
+    const m = /^(\d+)h(\d+)m(\d+)s$/.exec(String(eta));
     if (!m) {
         return `${eta} left`;
     }
@@ -170,7 +178,8 @@ function fpsText(job) {
     if (!hasValue(job.cur_fps)) {
         return "";
     }
-    return `${escapeHtml(job.cur_fps)} fps${hasValue(job.avg_fps) ? `, avg ${escapeHtml(job.avg_fps)}` : ""}`;
+    const avg = hasValue(job.avg_fps) ? ", avg " + escapeHtml(job.avg_fps) : "";
+    return `${escapeHtml(job.cur_fps)} fps${avg}`;
 }
 
 function factValue(value) {
@@ -185,7 +194,8 @@ function factValue(value) {
 
 function fact(id, label, value) {
     value = factValue(value);
-    return `<div><dt>${label}</dt><dd ${id ? `id="${id}"` : ""}>${hasValue(value) ? escapeHtml(value) : "Not set"}</dd></div>`;
+    const idAttr = id ? `id="${id}"` : "";
+    return `<div><dt>${label}</dt><dd ${idAttr}>${hasValue(value) ? escapeHtml(value) : "Not set"}</dd></div>`;
 }
 
 function startedText(job) {
@@ -203,7 +213,13 @@ function factsList(job, idsplit) {
     x += fact(`${p}_video_type`, "Type", job.video_type);
     x += fact(`${p}_devpath`, "Drive", job.devpath);
     x += fact(null, "Started", startedText(job));
-    x += fact(null, "Run time", hasValue(job.job_length) ? job.job_length : (["success", "fail"].includes(job.status) ? "Not recorded" : "Running"));
+    let runTime = "Running";
+    if (hasValue(job.job_length)) {
+        runTime = job.job_length;
+    } else if (["success", "fail"].includes(job.status)) {
+        runTime = "Not recorded";
+    }
+    x += fact(null, "Run time", runTime);
     if (job.config && typeof job.config === "object") {
         x += fact(`${p}_RIPMETHOD`, "Rip method", job.config.RIPMETHOD);
         x += fact(`${p}_MAINFEATURE`, "Main feature only", job.config.MAINFEATURE);
@@ -273,13 +289,15 @@ function addJobItem(job, authenticated, opts) {
     }
     const base = job.server_url ? job.server_url : "";
     const detail = `${base}/jobdetail?job_id=${idsplit[1]}`;
+    const labelLine = hasValue(job.label) ? '<p class="job-sub">Disc label ' + escapeHtml(job.label) + "</p>" : "";
+    const statusId = `jobId${job.job_id}_status`;
     let x = `<article class="job" id="jobId${job.job_id}" data-status="${escapeHtml(job.status)}">`;
     x += `<a class="job-poster${job.video_type === "Music" ? " square" : ""}" href="${detail}" tabindex="-1" aria-hidden="true">${posterCheck(job)}</a>`;
     x += `<div class="job-main">`;
     x += `<header class="job-head"><div>
             <h3 class="job-title"><a href="${detail}" id="jobId${job.job_id}_header">${escapeHtml(titleManual(job))}</a></h3>
-            ${hasValue(job.label) ? `<p class="job-sub">Disc label ${escapeHtml(job.label)}</p>` : ""}
-          </div>${statusPill(job.status, `jobId${job.job_id}_status`)}</header>`;
+            ${labelLine}
+          </div>${statusPill(job.status, statusId)}</header>`;
     x += `<div class="job-progress" id="jobId${job.job_id}_progress_section">${progressSection(job)}</div>`;
     x += factsList(job, idsplit);
     if (authenticated === true) {
@@ -290,7 +308,7 @@ function addJobItem(job, authenticated, opts) {
 }
 
 function updateModal(modal, modalTitle = "", modalBody = "") {
-    let confirm = "Confirm";
+    let confirm;
     let danger = false;
     switch (actionType) {
         case "abandon":

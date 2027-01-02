@@ -33,7 +33,7 @@ function escapeHtml(value) {
 
 (function () {
     function isDark() {
-        return document.documentElement.getAttribute("data-theme") === "dark";
+        return document.documentElement.dataset.theme === "dark";
     }
 
     function labelToggle(btn) {
@@ -46,10 +46,10 @@ function escapeHtml(value) {
             labelToggle(toggle);
             toggle.addEventListener("click", function () {
                 if (isDark()) {
-                    document.documentElement.removeAttribute("data-theme");
+                    delete document.documentElement.dataset.theme;
                     localStorage.setItem("darkSwitch", "light");
                 } else {
-                    document.documentElement.setAttribute("data-theme", "dark");
+                    document.documentElement.dataset.theme = "dark";
                     localStorage.setItem("darkSwitch", "dark");
                 }
                 labelToggle(toggle);

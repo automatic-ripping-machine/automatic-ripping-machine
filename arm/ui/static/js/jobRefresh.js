@@ -163,11 +163,11 @@ function updateJobItem(oldJob, job) {
         poster.setAttribute("src", src);
     }
     if (job.status !== oldJob.status) {
-        card.setAttribute("data-status", job.status);
+        card.dataset.status = job.status;
         const pill = document.getElementById(`jobId${job.job_id}_status`);
         if (pill) {
-            pill.setAttribute("data-status", job.status);
-            pill.setAttribute("title", job.status);
+            pill.dataset.status = job.status;
+            pill.title = job.status;
             pill.textContent = statusLabel(job.status);
         }
     }
@@ -222,7 +222,12 @@ function sortJobList() {
         return;
     }
     const current = Array.from(list.children).filter((el) => el.classList.contains("job"));
-    const sorted = current.slice().sort((a, b) => (a.id === b.id ? 0 : (a.id < b.id ? -1 : 1)));
+    const sorted = current.slice().sort((a, b) => {
+        if (a.id === b.id) {
+            return 0;
+        }
+        return a.id < b.id ? -1 : 1;
+    });
     if (sorted.every((el, i) => el === current[i])) {
         return;
     }
@@ -234,7 +239,7 @@ function sortJobList() {
  */
 function updateJobCount() {
     const count = $("#joblist > .job").length;
-    $("#jobCount").text(count ? count : "");
+    $("#jobCount").text(count || "");
     $("#jobsEmpty").prop("hidden", count > 0);
 }
 

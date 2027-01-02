@@ -20,16 +20,12 @@
 
     <div class="meter{{ ' hot' if serverutil.cpu_util > 80 }}">
         <div class="meter-head"><span class="name">CPU</span><span class="value">{{ serverutil.cpu_util }}%</span></div>
-        <div class="meter-bar" role="progressbar" aria-label="CPU use" aria-valuenow="{{ serverutil.cpu_util }}" aria-valuemin="0" aria-valuemax="100">
-            <span style="--v: {{ serverutil.cpu_util }}%"></span>
-        </div>
+        <progress class="meter-bar" max="100" value="{{ serverutil.cpu_util }}" aria-label="CPU use">{{ serverutil.cpu_util }}%</progress>
     </div>
 
     <div class="meter{{ ' hot' if serverutil.memory_percent > 80 }}">
         <div class="meter-head"><span class="name">Memory</span><span class="value">{{ serverutil.memory_percent }}%</span></div>
-        <div class="meter-bar" role="progressbar" aria-label="Memory use" aria-valuenow="{{ serverutil.memory_percent }}" aria-valuemin="0" aria-valuemax="100">
-            <span style="--v: {{ serverutil.memory_percent }}%"></span>
-        </div>
+        <progress class="meter-bar" max="100" value="{{ serverutil.memory_percent }}" aria-label="Memory use">{{ serverutil.memory_percent }}%</progress>
         <div class="meter-foot">{{ serverutil.memory_used }} GB used of {{ server.mem_total if server else '?' }} GB, {{ serverutil.memory_free }} GB free</div>
     </div>
 
@@ -39,9 +35,7 @@
             <span class="value">{{ serverutil.storage_transcode_percent ~ '%' if serverutil.storage_transcode_free != 0 else 'No data' }}</span>
         </div>
         {% if serverutil.storage_transcode_free != 0 %}
-            <div class="meter-bar" role="progressbar" aria-label="Transcode storage use" aria-valuenow="{{ serverutil.storage_transcode_percent }}" aria-valuemin="0" aria-valuemax="100">
-                <span style="--v: {{ serverutil.storage_transcode_percent }}%"></span>
-            </div>
+            <progress class="meter-bar" max="100" value="{{ serverutil.storage_transcode_percent }}" aria-label="Transcode storage use">{{ serverutil.storage_transcode_percent }}%</progress>
             <div class="meter-foot">{{ serverutil.storage_transcode_free }} GB free in {{ arm_path }}</div>
         {% else %}
             <div class="meter-foot">ARM cannot read {{ arm_path }}. Check the path exists and is mounted.</div>
@@ -54,9 +48,7 @@
             <span class="value">{{ serverutil.storage_completed_percent ~ '%' if serverutil.storage_completed_free != 0 else 'No data' }}</span>
         </div>
         {% if serverutil.storage_completed_free != 0 %}
-            <div class="meter-bar" role="progressbar" aria-label="Completed storage use" aria-valuenow="{{ serverutil.storage_completed_percent }}" aria-valuemin="0" aria-valuemax="100">
-                <span style="--v: {{ serverutil.storage_completed_percent }}%"></span>
-            </div>
+            <progress class="meter-bar" max="100" value="{{ serverutil.storage_completed_percent }}" aria-label="Completed storage use">{{ serverutil.storage_completed_percent }}%</progress>
             <div class="meter-foot">{{ serverutil.storage_completed_free }} GB free in {{ media_path }}</div>
         {% else %}
             <div class="meter-foot">ARM cannot read {{ media_path }}. Check the path exists and is mounted.</div>

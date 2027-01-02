@@ -1058,23 +1058,27 @@ textarea.form-control {
 .meter-head .name { font-weight: 600; }
 .meter-head .value { color: var(--ink-2); }
 
+/* Native <progress>, restyled. Each engine needs its own pseudo-elements. */
 .meter-bar {
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    width: 100%;
     height: 8px;
+    border: 0;
     border-radius: 4px;
     background: var(--surface-3);
+    color: var(--accent);
     overflow: hidden;
 }
 
-.meter-bar span {
-    display: block;
-    height: 100%;
-    width: var(--v, 0%);
-    min-width: 3px;
-    border-radius: 4px;
-    background: var(--accent);
-}
+.meter-bar::-webkit-progress-bar { background: var(--surface-3); border-radius: 4px; }
+.meter-bar::-webkit-progress-value { background: var(--accent); border-radius: 4px; }
+.meter-bar::-moz-progress-bar { background: var(--accent); border-radius: 4px; }
 
-.meter.hot .meter-bar span { background: var(--st-fail); }
+.meter.hot .meter-bar { color: var(--st-fail); }
+.meter.hot .meter-bar::-webkit-progress-value { background: var(--st-fail); }
+.meter.hot .meter-bar::-moz-progress-bar { background: var(--st-fail); }
 .meter.hot .meter-head .value { color: var(--st-fail); font-weight: 600; }
 
 .meter-foot {
@@ -1164,7 +1168,8 @@ textarea.form-control {
 }
 
 .alert.d-none { display: none !important; }
-.alert .alert-heading { margin: 0; font-size: .9375rem; font-weight: 600; color: inherit; }
+output.alert { display: block; }
+.alert .alert-heading { display: block; margin: 0; font-size: .9375rem; font-weight: 600; color: inherit; }
 .alert > p { margin: 0; }
 
 .alert-info, .alert-primary, .alert-secondary, .alert-light, .alert-dark {
@@ -1452,7 +1457,7 @@ html[data-theme="dark"] .drive-icon img { filter: invert(.85) hue-rotate(180deg)
     font-size: .8125rem;
     line-height: 1.6;
     white-space: pre-wrap;
-    word-break: break-word;
+    overflow-wrap: anywhere;
 }
 
 .log-view:empty::before { content: "Loading\2026"; color: #8b95a5; }

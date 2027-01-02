@@ -16,7 +16,7 @@
         (function () {
             var saved = localStorage.getItem("darkSwitch");
             var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
-            if (dark) { document.documentElement.setAttribute("data-theme", "dark"); }
+            if (dark) { document.documentElement.dataset.theme = "dark"; }
         })();
     </script>
 
