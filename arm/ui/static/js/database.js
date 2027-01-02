@@ -53,11 +53,12 @@ function getCookie(cname) {
     const decodedCookie = decodeURIComponent(document.cookie);
     const ca = decodedCookie.split(";");
     // loop through each cookie and find our cookie. Not really needed, as we only use 1 cookie
-    for (const c of ca) {
-        // Find "understands=" at start of cookie
-        if (c.indexOf(name) === 0) {
+    for (const raw of ca) {
+        // document.cookie separates cookies with "; ", so every cookie after the first starts with a space
+        const c = raw.trim();
+        if (c.startsWith(name)) {
             // Returns "yes" if we find our cookie
-            return c.substring(name.length, c.length);
+            return c.substring(name.length);
         }
     }
     return null
@@ -73,7 +74,7 @@ function setCookie(cname, cvalue, exdays) {
     const d = new Date();
     d.setTime(d.getTime() + (exdays * 24 * 60 * 60 * 1000));
     const expires = `expires=${d.toUTCString()}`;
-    document.cookie = `${cname}=${cvalue};${expires};path=/`;
+    document.cookie = `${cname}=${cvalue};${expires};path=/;SameSite=Lax`;
 }
 
 function switchDelete() {
