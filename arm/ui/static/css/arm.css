@@ -1045,7 +1045,8 @@ textarea.form-control {
     grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
 }
 
-.meter { display: grid; gap: .35rem; }
+/* align-content keeps the bar under its label when a wide grid row is taller than the meter */
+.meter { display: grid; gap: .35rem; align-content: start; }
 
 .meter-head {
     display: flex;
