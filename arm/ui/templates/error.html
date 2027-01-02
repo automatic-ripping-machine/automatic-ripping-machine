@@ -1,14 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Error{% endblock %}
-
-{% block nav %}{{ super() }}{% endblock %}
+{% block page_class %}page-narrow{% endblock %}
 
 {% block content %}
-    <div class="jumbotron">
-        <pre>{% include "simple_error.html" %}</pre>
-        <p>{{ error }}</p>
-    </div>
-
-
-
+    <section class="panel">
+        <div class="panel-body">
+            <pre class="error-art" aria-hidden="true">{% include "simple_error.html" %}</pre>
+            <h1>ARM could not show this page</h1>
+            {% if error %}
+                <p class="lede">The error was:</p>
+                <pre class="log-view" style="min-height: 0;">{{ error }}</pre>
+            {% endif %}
+            <p class="mt-3 mb-0">The ARM UI log has the full details. <a href="index">Go to Active rips</a></p>
+        </div>
+    </section>
 {% endblock %}

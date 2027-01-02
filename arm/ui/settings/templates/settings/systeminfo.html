@@ -1,15 +1,15 @@
 {% extends "base.html" %}
-{% block title %}Home{% endblock %}
-
-{% block nav %}{{ super() }}{% endblock %}
+{% block title %}System{% endblock %}
 
 {% block content %}
-  <p class="text-center">
-      <h5 class="text-center"><strong>System Information</strong></h5>
-  </p>
-
-   {% include 'settings/sysinfo.html' %}
-   {% include 'settings/drives.html' %}
-
+    <div class="page-head">
+        <div><h1>System</h1></div>
+    </div>
+    <section class="panel mb-4">
+        <div class="panel-body">
+            {% set sysinfo_wide = true %}
+            {% include 'settings/sysinfo.html' %}
+        </div>
+    </section>
+    {% include 'settings/drives.html' %}
 {% endblock %}
-{% block js %}{{ super() }}{% endblock %}

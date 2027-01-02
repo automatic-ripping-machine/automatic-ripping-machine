@@ -1,25 +1,25 @@
 {% block abcde %}
-    <div class="tab-pane pt-5" id="abcde" role="tabpanel" aria-labelledby="abcde-tab">
-        <h4> Music Config </h4>
-        <div class="row">
-            <div class="col-md-8 mx-auto">
+    <div class="tab-pane" id="abcde" role="tabpanel" aria-labelledby="abcde-tab">
+        <section class="panel">
+            <div class="panel-head">
+                <h2>Music CD ripping (abcde.conf)</h2>
+                <a class="small" href="https://abcde.einval.com/wiki/" target="_blank" rel="noopener">abcde documentation</a>
+            </div>
+            <div class="panel-body">
+                {% if abcde_read_only %}
+                    <div class="alert alert-warning mb-3" role="note"><p class="alert-heading">abcde.conf is read-only, so it cannot be changed here.</p></div>
+                {% endif %}
                 <form id="abcdeSettings" name="abcdeSettings" method="post" action="">
                     {{ form.hidden_tag() }}
-                    <label for="abcdeConfigText">ABCDE Config:</label>
-                    <textarea id="abcdeConfigText" name="abcdeConfig" spellcheck="false"
-                              class="w-100 form-control min-vh-100"
-                              {% if abcde_read_only %}
-                                disabled="" title="abcde.conf is read-only"
-                              {% endif %}
-                              >
-                              {{ abcde_cfg }}
-                            </textarea>
-                    <br>
-                    <button id="abcdeConfigSubmit" class="btn btn-secondary btn-lg btn-block"
-                            form="abcdeSettings">Submit
-                    </button>
+                    <label class="sr-only" for="abcdeConfigText">abcde.conf</label>
+                    <textarea id="abcdeConfigText" name="abcdeConfig" spellcheck="false" rows="28"
+                              class="form-control"
+                              {% if abcde_read_only %}disabled title="abcde.conf is read-only"{% endif %}>{{ abcde_cfg }}</textarea>
+                    <div class="sticky-actions">
+                        <button id="abcdeConfigSubmit" class="btn btn-primary" type="submit" {% if abcde_read_only %}disabled{% endif %}>Save abcde.conf</button>
+                    </div>
                 </form>
             </div>
-        </div>
+        </section>
     </div>
 {% endblock %}

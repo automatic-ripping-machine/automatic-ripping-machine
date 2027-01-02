@@ -1,29 +1,35 @@
 {% block ripper %}
-    <div class="tab-pane pt-5" id="settings" role="tabpanel" aria-labelledby="settings-tab">
-        <h4> Ripper ARM Settings </h4>
-        <form id="ripperSettings" name="ripperSettings" method="post" action="">
-            {{ form.hidden_tag() }}
-            {% for k, v in settings.items() %}
-                <div class="input-group mb-3">
-                    <div class="input-group-prepend">
-                        <span class="input-group-text" id="{{ k }}">{{ k }}: </span>
-                    </div>
-                    <input type="text" class="form-control" aria-label="{{ k }}" name="{{ k }}"
-                           placeholder="{{ v }}" value="{{ v }}" aria-describedby="{{ k }}"
-                           {% if ripper_read_only %}
-                             disabled="" title="arm.yaml is read-only"
-                           {% endif %}>
-                    <a class="popovers" onClick='return false;' href=""
-                       data-content="{{ jsoncomments[k]| replace("#", "\n") }}" rel="popover"
-                       data-placement="top" data-original-title="{{ k }}">
-                        <img title="More information" src="{{ url_for('static', filename='img/info.png') }}" width="30px"
-                             height="35px" alt="More Info">
-                    </a>
+    <div class="tab-pane" id="settings" role="tabpanel" aria-labelledby="settings-tab">
+        <section class="panel">
+            <div class="panel-head">
+                <h2>Ripper settings</h2>
+                <span class="small text-muted" id="settingFilterCount" aria-live="polite"></span>
+            </div>
+            <div class="panel-body">
+                {% if ripper_read_only %}
+                    <div class="alert alert-warning mb-3" role="note"><p class="alert-heading">arm.yaml is read-only, so these settings cannot be changed here.</p></div>
+                {% endif %}
+                <div class="setting-filter">
+                    <label class="sr-only" for="settingFilter">Find a setting</label>
+                    <input type="search" class="form-control" id="settingFilter" placeholder="Find a setting, for example HandBrake or eject" autocomplete="off">
                 </div>
-            {% endfor %}
-            <button id="settings" class="btn btn-secondary btn-lg btn-block" form="ripperSettings"
-                    type="submit">Submit
-            </button>
-        </form>
+                <form id="ripperSettings" name="ripperSettings" method="post" action="">
+                    {{ form.hidden_tag() }}
+                    <div class="setting-list">
+                        {% for k, v in settings.items() %}
+                            <div class="setting-row" data-key="{{ k|lower }}" data-help="{{ (jsoncomments[k] or '')|lower }}">
+                                <label for="cfg_{{ k }}">{{ k }}</label>
+                                <input type="text" class="form-control form-control-sm" id="cfg_{{ k }}" name="{{ k }}" value="{{ v }}"
+                                       {% if ripper_read_only %}disabled title="arm.yaml is read-only"{% endif %}>
+                                {{ help_button(k, jsoncomments[k]) }}
+                            </div>
+                        {% endfor %}
+                    </div>
+                    <div class="sticky-actions">
+                        <button id="settingsSubmit" class="btn btn-primary" type="submit" {% if ripper_read_only %}disabled{% endif %}>Save ripper settings</button>
+                    </div>
+                </form>
+            </div>
+        </section>
     </div>
 {% endblock %}

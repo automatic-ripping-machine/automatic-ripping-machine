@@ -1,0 +1,5 @@
+{# Brand: the ARM logo and the name of this ARM install. #}
+<a class="brand" href="{{ url_for('home') }}">
+    <img class="brand-logo" src="{{ url_for('static', filename='img/arm80nw.png') }}" width="86" height="32" alt="ARM">
+    {% if session["arm_name"] %}<span class="brand-name" title="{{ session['arm_name'] }}">{{ session["arm_name"] }}</span>{% endif %}
+</a>

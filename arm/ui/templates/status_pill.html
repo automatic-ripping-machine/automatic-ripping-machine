@@ -1,0 +1,6 @@
+{# Status pill for a job. Expects `job` in context. Labels match STATUS_LABELS in common.js. #}
+{% set _labels = {
+    'active': 'Starting', 'ripping': 'Ripping', 'info': 'Reading disc', 'waiting': 'Waiting',
+    'waiting_transcode': 'Queued to transcode', 'transcoding': 'Transcoding', 'success': 'Done', 'fail': 'Failed'
+} %}
+<span class="status" id="status{{ job.job_id }}" data-status="{{ job.status }}" title="{{ job.status }}">{{ _labels.get(job.status, (job.status or 'unknown')|capitalize) }}</span>

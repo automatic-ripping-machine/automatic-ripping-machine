@@ -1,139 +1,97 @@
 {% extends "base.html" %}
 
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/job_details.css') }}">
-<style>
-    /*
-    Max width before this PARTICULAR table gets nasty
-    This query will take effect for any screen smaller than 760px
-    and also iPads specifically.
-    */
-    @media only screen and (max-width: 760px),
-    (min-device-width: 768px) and (max-device-width: 1024px) {
-        /*
-        Label the data
-        */
-        td:nth-of-type(1):before {
-            content: "Job Start datetime:\A";
-        }
-
-        td:nth-of-type(2):before {
-            content: "Duration:";
-        }
-
-        td:nth-of-type(2):after {
-            content: " (h:mm:ss)";
-        }
-
-        td:nth-of-type(3):before {
-            content: "Status:";
-        }
-
-        td:nth-of-type(4):before {
-            content: "Logfile:\A";
-        }
-    }
-
-    .hidden {
-        display: none;
-    }
-</style>
-<div class="container content">
-    <div class="row">
-        <div class="col-12">
-            <div class="table-responsive">
-                <div class="jumbotron">
-                    <div class="row">
-                        <div class="col-sm-12  rounded text-center">
-                            <img src="static/img/arm80.png" alt=""><br/>
-                            <strong>Welcome to your Automatic Ripping Machine<br></strong>
-                        </div>
-                    </div>
-                    <br>
-                    <!-- View options: changing any of them reloads from page 1 -->
-                    <form method="get" action="{{ url_for('route_history.history') }}" class="form-inline mb-2">
-                        <label class="mr-2" for="status">Show</label>
-                        <select class="form-control form-control-sm mr-3" id="status" name="status"
-                                onchange="this.form.submit()">
-                            {% for value, label in status_filters.items() %}
-                                <option value="{{ value }}" {% if view.status == value %}selected{% endif %}>{{ label }}</option>
-                            {% endfor %}
-                        </select>
-                        <label class="mr-2" for="order">Order</label>
-                        <select class="form-control form-control-sm mr-3" id="order" name="order"
-                                onchange="this.form.submit()">
-                            {% for value, label in orders.items() %}
-                                <option value="{{ value }}" {% if view.order == value %}selected{% endif %}>{{ label }}</option>
-                            {% endfor %}
-                        </select>
-                        <label class="mr-2" for="per_page">Per page</label>
-                        <select class="form-control form-control-sm mr-3" id="per_page" name="per_page"
-                                onchange="this.form.submit()">
-                            {% for size in view.page_sizes %}
-                                <option value="{{ size }}" {% if view.per_page == size %}selected{% endif %}>{{ size }}</option>
-                            {% endfor %}
-                        </select>
-                        <noscript><button type="submit" class="btn btn-sm btn-primary">Apply</button></noscript>
-                        <span class="ml-auto">{{ pages.total if pages.total is not none else 0 }} job(s)</span>
-                    </form>
-                    {% with pages=pages, page_name="route_history.history", page_args=page_args %}
-                        {% include "pagination.html" %}
-                    {% endwith %}
-                    <!-- Main Body -->
-                    <div class="row">
-                        <table class="table table-striped">
-                            <caption>Previous rips</caption>
-                            <thead class="tablesorterhead thead-dark">
-                            <tr style="margin: 0 auto">
-                                <th scope="col" style="cursor: pointer;">Title</th>
-                                <th scope="col" style="cursor: pointer;">Start Time</th>
-                                <th scope="col" style="cursor: pointer;">Duration</th>
-                                <th scope="col" style="cursor: pointer;">Status</th>
-                                <th scope="col" style="cursor: pointer;">Logfile</th>
-                            </tr>
-                            </thead>
-                            <tbody>
-                            {% for job in jobs %}
-                            <tr>
-                                <th scope="row" class="text-wrap"><a href="jobdetail?job_id={{ job.job_id }}">{{
-                                    job.title|truncate(50, True) if job.title is not none else 'Title unknown' }}</a>
-                                </th>
-                                <td>{{ job.start_time.strftime(date_format) if job.start_time is not none }}</td>
-                                <td class="hidden">{{ job.start_time if job.start_time is not none }}</td>
-                                <td>{{ job.job_length }}</td>
-                                <td class="{{ job.status }}"><img src="static/img/{{ job.status }}.png" height="30px"
-                                                                  width="30px" alt="{{ job.status }}"
-                                                                  title="{{ job.status }}"></td>
-                                <td><a href="logs?logfile={{ job.logfile }}&mode=full">{{ job.logfile|truncate(50, True)
-                                    if job.logfile is not none else 'Unknown logfile' }}</a></td>
-                            </tr>
-                            {% else %}
-                            <tr>
-                                <td colspan="5" class="text-center">No jobs match this view.</td>
-                            </tr>
-                            {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                    {% with pages=pages, page_name="route_history.history", page_args=page_args %}
-                        {% include "pagination.html" %}
-                    {% endwith %}
-                </div>
-            </div>
+    <div class="page-head">
+        <div>
+            <h1>History</h1>
+            <p class="lede">Every disc ARM has worked on. Open a title for its tracks and settings.</p>
         </div>
     </div>
-    {% endblock %}
-    {% block footer %}{{ super() }}{% endblock %}
-    {% block js %}
+
+    <div class="panel table-panel">
+        <!-- View options: changing any of them reloads from page 1 -->
+        <form method="get" action="{{ url_for('route_history.history') }}" class="toolbar">
+            <div class="field">
+                <label for="status">Show</label>
+                <select class="form-control form-control-sm" id="status" name="status" onchange="this.form.submit()">
+                    {% for value, label in status_filters.items() %}
+                        <option value="{{ value }}" {% if view.status == value %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="field">
+                <label for="order">Order</label>
+                <select class="form-control form-control-sm" id="order" name="order" onchange="this.form.submit()">
+                    {% for value, label in orders.items() %}
+                        <option value="{{ value }}" {% if view.order == value %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="field">
+                <label for="per_page">Per page</label>
+                <select class="form-control form-control-sm" id="per_page" name="per_page" onchange="this.form.submit()">
+                    {% for size in view.page_sizes %}
+                        <option value="{{ size }}" {% if view.per_page == size %}selected{% endif %}>{{ size }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <noscript><button type="submit" class="btn btn-sm btn-primary">Apply</button></noscript>
+            <span class="spacer"></span>
+            {% set total = pages.total if pages.total is not none else 0 %}
+            <span class="total">{{ total }} job{{ '' if total == 1 else 's' }}</span>
+        </form>
+
+        <div class="table-scroll">
+            <table class="table table-hover table-stack" id="historyTable">
+                <caption class="sr-only">Previous rips</caption>
+                <thead>
+                <tr>
+                    <th scope="col">Title</th>
+                    <th scope="col" class="sorter-text">Started</th>
+                    <th scope="col">Run time</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Log</th>
+                </tr>
+                </thead>
+                <tbody>
+                {% for job in jobs %}
+                    <tr>
+                        <th scope="row">
+                            <a href="jobdetail?job_id={{ job.job_id }}">{{ job.title|truncate(60, True) if job.title else 'Untitled disc' }}</a>
+                            {% if job.year and job.year != 'None' %}<span class="text-muted"> ({{ job.year }})</span>{% endif %}
+                        </th>
+                        <td data-label="Started" data-sort="{{ job.start_time.isoformat() if job.start_time is not none }}">{{ job.start_time.strftime(date_format) if job.start_time is not none }}</td>
+                        <td data-label="Run time">{{ job.job_length if job.job_length else 'Running' }}</td>
+                        <td data-label="Status">{% include 'status_pill.html' %}</td>
+                        <td data-label="Log">
+                            {% if job.logfile %}
+                                <a href="logs?logfile={{ job.logfile }}&mode=full">{{ job.logfile|truncate(40, True) }}</a>
+                            {% else %}
+                                <span class="text-muted">No log</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% else %}
+                    <tr>
+                        <td colspan="5" class="text-center text-muted py-5">No jobs match this view. Try showing all jobs.</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% with pages=pages, page_name="route_history.history", page_args=page_args %}
+            {% include "pagination.html" %}
+        {% endwith %}
+    </div>
+{% endblock %}
+{% block js %}
     {{ super() }}
     <script src="{{ url_for('static', filename='js/jquery.tablesorter.js') }}"></script>
-
-    <script type="application/javascript">
+    <script>
         $(document).ready(function () {
-            $("table").tablesorter({});
-
+            $("#historyTable").tablesorter({
+                textExtraction: function (node) { return node.dataset.sort || $(node).text(); }
+            });
         });
-        activeTab("history");
     </script>
-
-    {% endblock %}
+{% endblock %}

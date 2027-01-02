@@ -4,65 +4,60 @@
     {% extends "support/base_simple.html" %}
 {% endif %}
 {% block content %}
-    <div class="container-fluid h-100 mx-auto">
-        <!-- Modal -->
-        <div class="modal fade" id="exampleModal" tabindex="-1" role="dialog" aria-labelledby="exampleModalCenterTitle"
-             aria-hidden="true">
-            <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
-                <div class="modal-content">
-                    <div class="modal-header">
-                        <h5 class="modal-title" id="exampleModalLongTitle">Abandon this job ??</h5>
-                        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-                            <span aria-hidden="true">&times;</span>
-                        </button>
-                    </div>
-                    <div class="modal-body">
-                        <p><span class="ui-icon ui-icon-alert" style="margin:12px 12px 20px 0;"></span>
-                            <span id="m-body">This job will be abandoned. Are you sure?</span></p>
-                    </div>
-                    <div class="modal-footer">
-                        <button id="save-no" type="button" class="btn btn-secondary" data-dismiss="modal">No</button>
-                        <button id="save-yes" type="button" class="btn btn-primary">Yes</button>
-                    </div>
+    {% include 'confirm_modal.html' %}
+    <output id="message1" class="alert alert-success floating-message d-none">
+        <span class="alert-heading"></span>
+    </output>
+
+    <div class="home-grid">
+        <section aria-labelledby="ripsTitle">
+            <div class="page-head">
+                <div>
+                    <h1 id="ripsTitle">Active rips <span class="count text-muted" id="jobCount"></span></h1>
+                    <p class="lede">Progress refreshes every {{ (armui_cfg['index_refresh'] / 1000)|round|int }} seconds.</p>
                 </div>
             </div>
-        </div>
 
-        <div class="row">
-            <div class="col-sm-12 rounded text-center">
-                <img src="static/img/arm80.png" alt="Automatic Ripping Machine">
-                <p class="text-center">
-                <h2>Welcome to your Automatic Ripping Machine</h2>
-                </p>
+            <div id="jobsEmpty" class="empty">
+                <div class="disc" data-status="waiting" aria-hidden="true">
+                    <svg viewBox="0 0 100 100">
+                        <circle class="disc-face" cx="50" cy="50" r="48"/>
+                        <circle class="disc-groove" cx="50" cy="50" r="44"/>
+                        <circle class="disc-track" cx="50" cy="50" r="36"/>
+                        <circle class="disc-hub" cx="50" cy="50" r="17"/>
+                        <circle class="disc-hole" cx="50" cy="50" r="6"/>
+                    </svg>
+                </div>
+                <div>
+                    <h2>No discs in progress</h2>
+                    <p>Insert a disc and ARM starts ripping it on its own. Finished rips move to <a href="history">History</a>.</p>
+                </div>
             </div>
-        </div>
 
-        <div class="row h-100 mx-auto align-items-center">
-            <div class="col-sm-12 mx-auto">
-                <p class="text-center">
-                <h5 class="text-center"><strong>Active Rips</strong></h5>
-                </p>
+            <div id="joblist" class="job-list"></div>
+        </section>
+
+        <aside aria-labelledby="machineTitle">
+            <div class="panel">
+                <div class="panel-head">
+                    <h2 id="machineTitle">This machine</h2>
+                    {% if authenticated %}<a class="small" href="settings">Settings</a>{% endif %}
+                </div>
+                <div class="panel-body">
+                    {% include 'settings/sysinfo.html' %}
+                    <div id="children" class="mt-3" hidden>{{ children }}</div>
+                </div>
             </div>
-        </div>
-        <div class="row h-100 align-items-center">
-            <div class="col-md-12 mx-auto">
-                <div id="joblist" class="card-deck"></div>
-            </div>
-        </div>
+        </aside>
     </div>
-
-    <div class="row" style="height: 30px;"></div>
-    <p class="text-center">
-        <h5 class="text-center"><strong>System Information</strong></h5>
-    </p>
-    {% include 'settings/sysinfo.html' %}
-
-    <script type="application/javascript" src="static/js/common.js"></script>
-    <script type="application/javascript" src="static/js/jobRefresh.js"></script>
-    <script type="application/javascript">
-    $(document).ready(function () {
-        const intervalId = window.setInterval(refreshJobs, {{ armui_cfg['index_refresh'] }});
-    });
-</script>
 {% endblock %}
-{% block js %}{{ super() }}{% endblock %}
+{% block js %}
+    {{ super() }}
+    <script src="static/js/common.js"></script>
+    <script src="static/js/jobRefresh.js"></script>
+    <script>
+        $(document).ready(function () {
+            window.setInterval(refreshJobs, {{ armui_cfg['index_refresh'] }});
+        });
+    </script>
+{% endblock %}

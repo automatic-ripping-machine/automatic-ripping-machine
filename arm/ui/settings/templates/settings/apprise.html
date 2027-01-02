@@ -1,25 +1,33 @@
 {% block apprise %}
-<div class="tab-pane pt-5" id="appriseTab" role="tabpanel" aria-labelledby="apprise-tab">
-    <h4> Apprise Notification Service </h4>
-    <p> Send messages from ARM to mulitple services at once using apprise. Set the required fields below, then point the service to the configuration file. ARM by default in docker loads the apprise configuration to '/etc/arm/config/apprise.yaml'</p>
-    <a class="btn btn-primary float-left" href="testapprise">Send Test Notification</a>
-    <form id="appriseCfg" name="appriseCfg" method="post" action="">
-        {{ form.hidden_tag() }}
-        {% for k, v in apprise_cfg.items() %}
-        <div class="input-group mb-3">
-            <div class="input-group-prepend">
-                <span class="input-group-text" id="{{ k }}">{{ k }}: </span>
-            </div>
-            <input type="text" class="form-control" aria-label="{{ k }}" name="{{ k }}" placeholder="{{ v }}"
-                   value="{{ v }}" aria-describedby="{{ k }}"
-                   {% if apprise_read_only %}
-                     disabled="" title="apprise.yaml is read-only"
-                   {% endif %}>
+<div class="tab-pane" id="appriseTab" role="tabpanel" aria-labelledby="apprise-tab">
+    <section class="panel">
+        <div class="panel-head">
+            <h2>Notifications (Apprise)</h2>
+            <a class="btn btn-secondary btn-sm" href="testapprise">Send a test notification</a>
         </div>
-        {% endfor %}
-        <button id="apprise_cfg" class="btn btn-secondary btn-lg btn-block" form="appriseCfg"
-                type="submit">Submit
-        </button>
-    </form>
+        <div class="panel-body">
+            <p class="text-muted">ARM sends rip updates through <a href="https://github.com/caronc/apprise/wiki" target="_blank" rel="noopener">Apprise</a>
+                to any service you fill in below. In Docker these values live in /etc/arm/config/apprise.yaml.</p>
+            {% if apprise_read_only %}
+                <div class="alert alert-warning mb-3" role="note"><p class="alert-heading">apprise.yaml is read-only, so it cannot be changed here.</p></div>
+            {% endif %}
+            <form id="appriseCfg" name="appriseCfg" method="post" action="">
+                {{ form.hidden_tag() }}
+                <div class="setting-list">
+                    {% for k, v in apprise_cfg.items() %}
+                        <div class="setting-row">
+                            <label for="apprise_{{ k }}">{{ k }}</label>
+                            <input type="text" class="form-control form-control-sm" id="apprise_{{ k }}" name="{{ k }}" value="{{ v }}"
+                                   {% if apprise_read_only %}disabled title="apprise.yaml is read-only"{% endif %}>
+                            <span></span>
+                        </div>
+                    {% endfor %}
+                </div>
+                <div class="sticky-actions">
+                    <button id="apprise_cfg" class="btn btn-primary" type="submit" {% if apprise_read_only %}disabled{% endif %}>Save notification settings</button>
+                </div>
+            </form>
+        </div>
+    </section>
 </div>
 {% endblock %}

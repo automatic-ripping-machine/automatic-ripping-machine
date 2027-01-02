@@ -1,47 +1,38 @@
 {% extends "support/base_simple.html" %}
 {% block title %}ARM Database Update or Setup{% endblock %}
-
-{% block nav %}{{ super() }}{% endblock %}
+{% block page_class %}page-narrow{% endblock %}
 
 {% block content %}
-<div class="container content">
-    <div class="row">
-        <div class="col-sm-12 rounded text-center">
-            <h2 class="text-center">Automatic Ripping Machine Database Update</h2>
-        </div>
-        <p> A change to ARM has occurred, either through an update or database corruption. Creation or migration of the database is required. Where possible, all existing user data will be maintained.</p>
-    </div>
-
-    <div class="row">
-        <div class="col-sm-12 ">
+    <section class="panel">
+        <div class="panel-body">
             {% if not db_update.db_exists %}
-                <p><u> Missing database  </u></p>
-                <p> The ARM database is missing, the files is configured to be installed in: {{ db_update.db_file }}. </p>
-                <p> If the file exists, confirm the file ownership and permissions are configured correctly, as ARM is unable to read the file </p>
-                <form class="" action="dbupdate" method="post">
+                <h1>Create the ARM database</h1>
+                <p class="lede">ARM cannot find its database at <code>{{ db_update.db_file }}</code>.</p>
+                <p>If the file is there, ARM may not have permission to read it. Check its owner and permissions, then reload this page.
+                    Otherwise create a new, empty database.</p>
+                <form action="dbupdate" method="post" class="d-flex justify-content-end mt-3">
                     {{ dbform.hidden_tag() }}
                     <input type="hidden" id="dbfix" name="dbfix" value="new">
                     <button type="submit" class="btn btn-primary">Create the database</button>
                 </form>
-            {% else: %}
-                {% if not db_update.db_current %}
-                    <p><u> Database Update Required  </u></p>
-                    <p> Database exists but requires an update/migration to continue working.</p>
-                    <ul>
-                        <li>ARM Version: {{ db_update.head_revision}}</li>
-                        <li>ARM DB Version: {{ db_update.db_revision.version_num}}</li>
-                    </ul>
-                    <p> The database will be migrated: <em>{{ db_update.db_file }}</em> </p>
-                    <p> A backup of the file will be created within the same folder: <em>arm_migration_(timestamp).db</em></p>
-                    <br>
-                    <form class="" action="dbupdate" method="post">
-                        {{ dbform.hidden_tag() }}
-                        <input type="hidden" id="dbfix" name="dbfix" value="migrate">
-                        <button type="submit" class="btn btn-primary">Migrate Database</button>
-                    </form>
-                {% endif %}
+            {% elif not db_update.db_current %}
+                <h1>Update the ARM database</h1>
+                <p class="lede">This version of ARM needs a newer database layout. Your jobs and settings are kept.</p>
+                <dl class="kv my-3">
+                    <dt>Database file</dt><dd><code>{{ db_update.db_file }}</code></dd>
+                    <dt>Needed version</dt><dd><code>{{ db_update.head_revision }}</code></dd>
+                    <dt>Current version</dt><dd><code>{{ db_update.db_revision.version_num }}</code></dd>
+                </dl>
+                <p>ARM saves a backup first, in the same folder, named <code>arm_migration_(timestamp).db</code>.</p>
+                <form action="dbupdate" method="post" class="d-flex justify-content-end mt-3">
+                    {{ dbform.hidden_tag() }}
+                    <input type="hidden" id="dbfix" name="dbfix" value="migrate">
+                    <button type="submit" class="btn btn-primary">Back up and update</button>
+                </form>
+            {% else %}
+                <h1>The database is up to date</h1>
+                <p class="mb-0"><a href="index">Go to Active rips</a></p>
             {% endif %}
         </div>
-    </div>
-</div>
+    </section>
 {% endblock %}

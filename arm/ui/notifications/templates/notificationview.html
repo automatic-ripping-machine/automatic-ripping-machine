@@ -1,32 +1,43 @@
 {% extends "base.html" %}
+{% block page_class %}page-narrow{% endblock %}
 
 {% block content %}
-    <div class="container">
-    <div class="row">
-        <div class="col-12">
-            {% if notifications_new is not none: %}
-                    <div class="card">
-                        <div class="card-header">
-                            Clear All <a href="notificationclose">[x]</a>
-                        </div>
-                    </div>
-                {% for notification in notifications_new %}
-                    <div class="card">
-                        <div class="card-body">
-                            <h5 class="card-title"><b> {{ notification.title }} </b></h5>
-                            <h6 class="card-subtitle mb-2 text-muted">{{ notification.diff_time }} ({{ notification.trigger_time.strftime('%d-%b-%y %H:%M') }})</h6>
-                            <p class="card-text"> {{ notification.message }} </p>
-                        </div>
-                    </div>
-                {% endfor %}
-            {% else %}
-                <div class="card">
-                    <div class="card-body">
-                        <p class="card-text"> No new notifications </p>
-                    </div>
-                </div>
-            {% endif %}
+    <div class="page-head">
+        <div>
+            <h1>Notifications</h1>
+            <p class="lede">Messages ARM sent about your rips.</p>
         </div>
+        {% if notifications_new %}
+            <div class="page-actions">
+                <a class="btn btn-secondary" href="notificationclose">Clear all</a>
+            </div>
+        {% endif %}
     </div>
 
+    {% if notifications_new %}
+        <section class="panel">
+            {% for notification in notifications_new %}
+                <article class="notice">
+                    <h3>{{ notification.title }}</h3>
+                    <time datetime="{{ notification.trigger_time.isoformat() }}"
+                          title="{{ notification.trigger_time.strftime('%d %b %Y %H:%M') }}">
+                        {%- set d = notification.diff_time -%}
+                        {%- if d.days > 1 -%}{{ d.days }} days ago
+                        {%- elif d.days == 1 -%}Yesterday
+                        {%- elif d.seconds >= 3600 -%}{{ d.seconds // 3600 }} h ago
+                        {%- elif d.seconds >= 60 -%}{{ d.seconds // 60 }} min ago
+                        {%- else -%}Just now{%- endif -%}
+                    </time>
+                    <p>{{ notification.message }}</p>
+                </article>
+            {% endfor %}
+        </section>
+    {% else %}
+        <div class="empty">
+            <div>
+                <h2>No notifications</h2>
+                <p>ARM posts here when a rip finishes or fails.</p>
+            </div>
+        </div>
+    {% endif %}
 {% endblock %}

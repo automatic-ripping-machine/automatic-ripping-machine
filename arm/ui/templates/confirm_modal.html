@@ -1,0 +1,18 @@
+{# Shared confirm dialog. common.js fills the title, body and button text for each action. #}
+<div class="modal fade" id="exampleModal" tabindex="-1" role="dialog" aria-labelledby="exampleModalLongTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title" id="exampleModalLongTitle">{{ modal_title|default('Are you sure?') }}</h2>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body" id="m-body">{{ modal_body|default('') }}</div>
+            <div class="modal-footer">
+                <button id="save-no" type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                <button id="save-yes" type="button" class="btn btn-primary">Confirm</button>
+            </div>
+        </div>
+    </div>
+</div>
